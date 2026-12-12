@@ -1,0 +1,123 @@
+{
+  "_about": "mcpqa's outcome for every check on @modelcontextprotocol/server-everything over stdio, as tests/test_server_everything.py runs it (PROTO-12). A failure names the finding that explains it and a phrase its message must contain.",
+  "version": "2.4.1",
+  "slow_call": {
+    "name": "trigger-long-running-operation",
+    "arguments": {
+      "duration": 5,
+      "steps": 10
+    }
+  },
+  "checks": {
+    "test_cancel_gets_no_response[2025-11-25]": {
+      "outcome": "passed"
+    },
+    "test_cancel_gets_no_response[2026-07-28]": {
+      "outcome": "passed"
+    },
+    "test_cancel_stops_progress[2025-11-25]": {
+      "outcome": "passed"
+    },
+    "test_cancel_stops_progress[2026-07-28]": {
+      "outcome": "passed"
+    },
+    "test_declared_capabilities_work[2025-11-25]": {
+      "outcome": "passed"
+    },
+    "test_declared_capabilities_work[2026-07-28]": {
+      "outcome": "passed"
+    },
+    "test_disconnect_mid_call_is_harmless[2025-11-25]": {
+      "outcome": "skipped"
+    },
+    "test_disconnect_mid_call_is_harmless[2026-07-28]": {
+      "outcome": "skipped"
+    },
+    "test_discover[2026-07-28]": {
+      "outcome": "passed"
+    },
+    "test_header_mismatch_is_32020[2026-07-28]": {
+      "outcome": "skipped"
+    },
+    "test_invalid_cursor_is_32602[2025-11-25]": {
+      "outcome": "failed",
+      "finding": "F-21",
+      "says": "SHOULD (the spec recommends this; it does not require it): expected error -32602"
+    },
+    "test_invalid_cursor_is_32602[2026-07-28]": {
+      "outcome": "failed",
+      "finding": "F-21",
+      "says": "SHOULD (the spec recommends this; it does not require it): expected error -32602"
+    },
+    "test_invalid_request_is_32600[2025-11-25]": {
+      "outcome": "failed",
+      "finding": "F-20",
+      "says": "no message from the server within"
+    },
+    "test_invalid_request_is_32600[2026-07-28]": {
+      "outcome": "failed",
+      "finding": "F-20",
+      "says": "no message from the server within"
+    },
+    "test_large_argument_is_handled[2025-11-25]": {
+      "outcome": "passed"
+    },
+    "test_large_argument_is_handled[2026-07-28]": {
+      "outcome": "passed"
+    },
+    "test_late_cancel_is_ignored[2025-11-25]": {
+      "outcome": "passed"
+    },
+    "test_late_cancel_is_ignored[2026-07-28]": {
+      "outcome": "passed"
+    },
+    "test_legacy_initialize[2025-11-25]": {
+      "outcome": "passed"
+    },
+    "test_legacy_negotiates_unknown_version[2025-11-25]": {
+      "outcome": "passed"
+    },
+    "test_missing_envelope_is_32602[2026-07-28]": {
+      "outcome": "passed"
+    },
+    "test_pagination_is_complete[2025-11-25]": {
+      "outcome": "passed"
+    },
+    "test_pagination_is_complete[2026-07-28]": {
+      "outcome": "passed"
+    },
+    "test_parse_error_is_32700[2025-11-25]": {
+      "outcome": "failed",
+      "finding": "F-20",
+      "says": "no message from the server within"
+    },
+    "test_parse_error_is_32700[2026-07-28]": {
+      "outcome": "failed",
+      "finding": "F-20",
+      "says": "no message from the server within"
+    },
+    "test_stdout_carries_only_messages[2025-11-25]": {
+      "outcome": "passed"
+    },
+    "test_stdout_carries_only_messages[2026-07-28]": {
+      "outcome": "passed"
+    },
+    "test_unknown_method_is_32601[2025-11-25]": {
+      "outcome": "passed"
+    },
+    "test_unknown_method_is_32601[2026-07-28]": {
+      "outcome": "passed"
+    },
+    "test_unknown_tool_is_32602[2025-11-25]": {
+      "outcome": "passed"
+    },
+    "test_unknown_tool_is_32602[2026-07-28]": {
+      "outcome": "passed"
+    },
+    "test_unsupported_version_is_32022[2026-07-28]": {
+      "outcome": "failed",
+      "finding": "F-19",
+      "says": "MUST: expected error -32022"
+    }
+  }
+}

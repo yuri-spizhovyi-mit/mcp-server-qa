@@ -1,0 +1,10 @@
+{
+  "name": "mcp-server-qa-interop",
+  "private": true,
+  "description": "Pinned Node packages for M3b: the external server mcpqa checks, and the TypeScript client interop check.",
+  "type": "module",
+  "dependencies": {
+    "@modelcontextprotocol/client": "2.4.0",
+    "@modelcontextprotocol/server-everything": "2.4.1"
+  }
+}

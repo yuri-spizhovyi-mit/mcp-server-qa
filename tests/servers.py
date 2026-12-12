@@ -317,3 +317,26 @@ def run_mcpqa(workdir: Path, target: str, *extra: str, env: dict[str, str] | Non
         else:
             outcomes[key] = "passed"
     return McpqaReport(outcomes, messages, result.stdout + result.stderr)
+
+
+INTEROP = Path(__file__).resolve().parents[1] / "interop"
+
+
+def node_or_skip() -> str:
+    """Node, when it and `npm ci` in `interop/` are present. Otherwise skip with the reason, or fail
+    where `MCPQA_REQUIRE_INTEROP=1` (the `interop` CI job), so the job can't pass by skipping."""
+    import os
+    import shutil
+
+    import pytest
+
+    node = shutil.which("node")
+    missing = [] if node else ["node is not on PATH"]
+    if not (INTEROP / "node_modules" / "@modelcontextprotocol" / "server-everything" / "dist" / "index.js").is_file():
+        missing.append("interop/node_modules is not installed (npm ci in interop/)")
+    if missing:
+        reason = "; ".join(missing)
+        if os.environ.get("MCPQA_REQUIRE_INTEROP") == "1":
+            pytest.fail(f"MCPQA_REQUIRE_INTEROP=1 but {reason}")
+        pytest.skip(reason)
+    return node
