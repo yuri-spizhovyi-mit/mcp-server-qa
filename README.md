@@ -2,7 +2,7 @@
 
 QA for the tool layer of AI agents: a small MCP server and the test suite that proves it follows the protocol, keeps its tool contracts, resists attacks, and works for an agent that uses it.
 
-Status: M1 server done; M2 auth in progress. Plan: [docs/plan.md](docs/plan.md).
+Status: M0 scaffold, M1 server and M2 auth done (`v0.1.0`); M3 conformance in review (M3a merged, M3b open). Plan: [docs/plan.md](docs/plan.md).
 
 ## Run the server
 
@@ -51,8 +51,18 @@ The tests mint their own tokens; see `tests/issuer.py`.
   - An `http://` URL, with `--token-env NAME` naming the environment variable that holds the bearer token. The token never goes on the command line.
 - **Revisions:** `--protocol-version` picks one revision; the default is both.
 - **Read-only:** it calls only tools annotated read-only.
+- **Cancellation:** `--slow-call '{"name": "tool", "arguments": {...}}'` names a read-only call that takes a few seconds and reports progress. The cancellation checks start it, cancel it and watch what follows. For `energy_mcp` that is `{"name": "check_meter", "arguments": {"meter_id": "MTR-0001"}}`. Quote it like `--target` (after `--%` in Windows PowerShell 5.1). Without it, those checks are not applicable.
 - **Not applicable:** a check that doesn't apply to the target is reported as `not applicable: <reason>`, never as a silent pass.
 - **Proof the checks can fail:** each check has a broken copy of `energy_mcp` that it must catch (`energy_mcp --variant NAME`, tests only). See `tests/test_conformance.py`.
+- **A server we didn't write:** CI also runs every check against the official `@modelcontextprotocol/server-everything` (pinned in `interop/package.json`). Its outcome per check is recorded in `interop/server-everything.expected.json`; each of its 7 failures is explained by a finding (F-19, F-20, F-21 in [docs/findings.md](docs/findings.md)).
+- **A client we didn't write:** the TypeScript SDK client (`interop/ts/list-and-call.mjs`) lists `energy_mcp`'s tools and calls one on both revisions.
+
+To run those two locally you need Node 24 (Windows PowerShell, in the repo folder):
+
+```powershell
+cd interop; npm ci; cd ..
+.\.venv\Scripts\python -m pytest tests/test_server_everything.py tests/test_ts_interop.py
+```
 
 ## Try it with Claude (no API key)
 

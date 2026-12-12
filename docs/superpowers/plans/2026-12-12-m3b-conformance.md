@@ -66,6 +66,15 @@ on `energy_mcp`. Plus lesson 03b.
 | `test_late_cancel_is_ignored` | cancelling a finished call, an unknown id, or with malformed params gets no reply and the server keeps answering | MUST | `answers-late-cancel` (answers those with an error) |
 | `test_disconnect_mid_call_is_harmless` | over HTTP, closing the stream mid-call leaves the server answering | MUST | `hangs-after-disconnect` (HTTP; a lock that is never released when the client goes away) |
 
+## "Client timeouts" in the M3 scope
+
+The spec's timeout rule is about the side that sends a request: when it gives up waiting, it
+SHOULD cancel (stdio: `notifications/cancelled`; Streamable HTTP 2026-07-28: close the stream).
+From the server's side a client timeout is therefore a cancellation, possibly arriving after
+the work is done. That is what `test_cancel_*`, `test_late_cancel_is_ignored` (the race) and
+`test_disconnect_mid_call_is_harmless` check. `mcpqa`'s own waits are bounded by
+`--mcpqa-timeout` (M3a); no separate server check is needed.
+
 ## Requirements
 
 - **SRV-09:** `check_meter`'s result, progress and scope.
@@ -76,10 +85,16 @@ on `energy_mcp`. Plus lesson 03b.
 - **PROTO-13:** a `@modelcontextprotocol/client` 2.4.0 client lists the tools and calls
   `list_meters` over stdio.
 
+## Outcome on server-everything
+
+22 checks pass, 3 are not applicable, 7 fail, each explained by a finding: F-19 (it stops
+checking the protocol version after its first request), F-20 (silent on malformed stdio lines,
+as F-13), F-21 (accepts any cursor, as F-14).
+
 ## Steps
 
-- [ ] `check_meter`, SRV-09, the scope, and the contract tests that counted four tools.
-- [ ] The four checks, `--slow-call`, and four broken copies (PROTO-10); F-18 and the edge fix (PROTO-11).
-- [ ] `interop/`: npm lockfile pinning `server-everything` 2.4.1 and `@modelcontextprotocol/client`
+- [x] `check_meter`, SRV-09, the scope, and the contract tests that counted four tools.
+- [x] The four checks, `--slow-call`, and four broken copies (PROTO-10); F-18 and the edge fix (PROTO-11).
+- [x] `interop/`: npm lockfile pinning `server-everything` 2.4.1 and `@modelcontextprotocol/client`
   2.4.0; the expected-outcome file; the TypeScript check; CI job `interop` (PROTO-12, PROTO-13).
-- [ ] README, plan status (M3 done after merge), lesson 03b.
+- [x] README, plan status (M3 done after merge), lesson 03b.
