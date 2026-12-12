@@ -2,7 +2,7 @@
 
 QA for the tool layer of AI agents: a small MCP server and the test suite that proves it follows the protocol, keeps its tool contracts, resists attacks, and works for an agent that uses it.
 
-Status: M1 server done; M2 auth in progress. Plan: [docs/plan.md](docs/plan.md).
+Status: M0 scaffold, M1 server and M2 auth done (`v0.1.0`); M3 conformance next. Plan: [docs/plan.md](docs/plan.md).
 
 ## Run the server
 
