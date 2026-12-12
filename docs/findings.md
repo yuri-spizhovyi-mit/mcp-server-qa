@@ -191,3 +191,16 @@ Entry format:
   JSON-RPC 2.0 request, notification or response with 400 `-32600` "Invalid Request". It
   keeps the request's `id` when that is an integer or string and echoes nothing else
   (AUTH-D7). Held by `tests/test_http_auth.py::test_non_message_body_is_32600`.
+
+## F-18: Over HTTP on 2025-11-25, the SDK answers a call the client cancelled
+- Found by: the M3b spikes, pinned by
+  `tests/test_cancel_stops_work.py::test_f18_bare_sdk_answers_a_cancelled_call_over_legacy_http`.
+- Evidence: a bare `MCPServer` with a slow tool, over Streamable HTTP on 2025-11-25. After
+  `notifications/cancelled` (202), progress stops and the tool is interrupted, but the call's
+  SSE stream then carries `{"id": 5, "error": {"code": -32800, "message": "Request cancelled"}}`.
+  The cancellation page says a server SHOULD NOT send a response for a cancelled request, and
+  the SDK's own docstring says a cancelled request "is never answered". Over stdio, on both
+  revisions, the same SDK sends nothing, as the spec asks.
+- Status: worked around in `energy_mcp`. The HTTP edge drops a `-32800` answer from an SSE
+  stream, so the stream ends with no answer (PROTO-D8). Held by
+  `tests/test_cancel_stops_work.py::test_cancelled_check_meter_stops_over_http`.

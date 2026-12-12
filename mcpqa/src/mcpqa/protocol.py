@@ -117,6 +117,20 @@ class Session:
             message["params"] = params
         return message, headers
 
+    def notification(self, method: str, params: dict[str, Any] | None = None) -> tuple[dict[str, Any], dict[str, str]]:
+        """A notification (no id) and its HTTP headers, as this revision sends them."""
+        message, headers = self.message(method, params)
+        del message["id"]
+        return message, headers
+
+    def notify(self, method: str, params: dict[str, Any] | None = None) -> Reply:
+        message, headers = self.notification(method, params)
+        return self.wire.notify(message, headers)
+
+    def ping_method(self) -> str:
+        """A request every server of this revision answers (2026-07-28 servers need not serve ping)."""
+        return "server/discover" if self.revision == MODERN else "ping"
+
     def request(self, method: str, params: dict[str, Any] | None = None, **options: Any) -> Reply:
         message, headers = self.message(method, params, **options)
         return self.wire.exchange(message, headers)

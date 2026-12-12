@@ -1,4 +1,4 @@
-"""The energy_mcp server: four tools, the reports:// resource and one prompt over the seeded world.
+"""The energy_mcp server: five tools, the reports:// resource and one prompt over the seeded world.
 
 Tools are built as `Tool` objects rather than with `@server.tool()`, so each published
 `inputSchema` can say `additionalProperties: false` (SRV-D2) before the server sees it.
@@ -17,7 +17,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
+import anyio
 from mcp.server import MCPServer
+from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ResourceNotFoundError, ToolError
 from mcp.server.mcpserver.tools import Tool
 from mcp.shared.exceptions import MCPError
@@ -29,7 +31,7 @@ from pydantic import Field
 from energy_mcp import __version__
 from energy_mcp.access import Identity, ScopeGuard, current_identity
 from energy_mcp.guard import ArgumentGuard
-from energy_mcp.models import Alert, AlertList, MeterList, ReadingPage
+from energy_mcp.models import Alert, AlertList, MeterCheck, MeterList, ReadingPage
 from energy_mcp.scopes import READ_SCOPES
 from energy_mcp.world import TIME_FORMAT, World, build_world
 
@@ -40,7 +42,8 @@ REPORT_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")  # used with fullmatch
 ALERT_ID = re.compile(r"ALR-[0-9]{4}")  # used with fullmatch
 # prompt name -> (required arguments, allowed arguments), enforced by the guard (F-03)
 PROMPT_ARGS = {"investigate_alert": (frozenset({"alert_id"}), frozenset({"alert_id"}))}
-TOOL_NAMES = ("list_meters", "get_readings", "list_alerts", "acknowledge_alert")
+TOOL_NAMES = ("list_meters", "get_readings", "check_meter", "list_alerts", "acknowledge_alert")
+CHECK_STEPS = 10  # check_meter runs this many diagnostic steps, reporting progress after each
 # [0-9], not \d: in Python \d also matches non-ASCII digits, which JSON Schema (ECMA-262) patterns do not.
 SiteId = Annotated[str, Field(pattern=r"^SITE-[0-9]{2}$")]
 MeterId = Annotated[str, Field(pattern=r"^MTR-[0-9]{4}$")]
@@ -66,6 +69,18 @@ def _crash_is_internal_error(fn: Callable[..., Any]) -> Callable[..., Any]:
             logger.exception("tool %s crashed", fn.__name__)
             raise MCPError(code=INTERNAL_ERROR, message="Internal error") from None
 
+    if inspect.iscoroutinefunction(fn):
+        @functools.wraps(fn)
+        async def async_wrapper(*args: Any, **kwargs: Any) -> Any:
+            try:
+                return await fn(*args, **kwargs)
+            except (ToolError, MCPError):
+                raise
+            except Exception:
+                logger.exception("tool %s crashed", fn.__name__)
+                raise MCPError(code=INTERNAL_ERROR, message="Internal error") from None
+
+        return async_wrapper
     return wrapper
 
 
@@ -86,7 +101,7 @@ def _offset(cursor: str, meter_id: str, size: int) -> int:
     return offset
 
 
-def _tools(world: World, clock: Callable[[], datetime], identity: Identity) -> list[Tool]:
+def _tools(world: World, clock: Callable[[], datetime], identity: Identity, check_step_seconds: float) -> list[Tool]:
     def list_meters(site_id: SiteId | None = None) -> MeterList:
         return MeterList(meters=[m for m in world.meters if site_id is None or m.site_id == site_id])
 
@@ -99,6 +114,25 @@ def _tools(world: World, clock: Callable[[], datetime], identity: Identity) -> l
         end = start + limit
         next_cursor = _cursor(meter_id, end) if end < len(series) else None
         return ReadingPage(meter_id=meter_id, readings=series[start:end], next_cursor=next_cursor)
+
+    async def check_meter(meter_id: MeterId, ctx: Context) -> MeterCheck:
+        series = world.readings.get(meter_id)
+        if series is None:
+            raise ToolError(f"Unknown meter {meter_id}")
+        done = 0
+        try:
+            for done in range(1, CHECK_STEPS + 1):
+                await anyio.sleep(check_step_seconds)
+                await ctx.report_progress(done, CHECK_STEPS, f"step {done} of {CHECK_STEPS}")  # no-op without a token
+        except anyio.get_cancelled_exc_class():
+            # The caller cancelled (PROTO-11): the repo's tests read this line on stderr.
+            logger.info("check_meter %s cancelled after step %d", meter_id, done - 1)
+            raise
+        zero_hours = sum(1 for r in series if r.kwh == 0)
+        open_alerts = sum(1 for a in world.alerts if a.meter_id == meter_id and a.status == "open")
+        return MeterCheck(meter_id=meter_id, steps=CHECK_STEPS, readings_checked=len(series), zero_hours=zero_hours,
+                          peak_kwh=max(r.kwh for r in series), open_alerts=open_alerts,
+                          status="attention" if open_alerts or zero_hours else "ok")
 
     def list_alerts(status: Literal["open", "acknowledged"] | None = None, meter_id: MeterId | None = None) -> AlertList:
         return AlertList(alerts=[
@@ -119,6 +153,9 @@ def _tools(world: World, clock: Callable[[], datetime], identity: Identity) -> l
         (get_readings, READ_ONLY,
          "Hourly energy readings in kWh for one meter (meter_id like MTR-0001), oldest first, "
          "up to `limit` per page; pass `next_cursor` back as `cursor` for the next page."),
+        (check_meter, READ_ONLY,
+         f"Run a diagnostic on one meter (meter_id like MTR-0001): {CHECK_STEPS} steps over a few seconds, with "
+         "progress reported after each step. Returns its readings summary, open alerts and a status."),
         (list_alerts, READ_ONLY,
          "List meter alerts with their severity, status and technician note, optionally filtered by "
          "status (open or acknowledged) and meter_id."),
@@ -138,14 +175,15 @@ def _tools(world: World, clock: Callable[[], datetime], identity: Identity) -> l
 def build_server(world: World | None = None, *, clock: Callable[[], datetime] = utc_now,
                  identity: Identity = Identity("local-operator", READ_SCOPES),
                  extra_middleware: tuple[Any, ...] = (), strict_unknown_tool: bool = True,
-                 reject_list_cursors: bool = True) -> MCPServer:
+                 reject_list_cursors: bool = True, check_step_seconds: float = 0.5) -> MCPServer:
     """`identity` is the caller when no token is present: stdio and in-process (AUTH-D3).
 
+    `check_step_seconds` is how long each of check_meter's steps takes (tests pass 0).
     `extra_middleware` runs outermost; it and the two guard flags are for broken copies only
     (`variants.py`).
     """
     world = build_world() if world is None else world
-    tools = _tools(world, clock, identity)
+    tools = _tools(world, clock, identity, check_step_seconds)
     assert tuple(t.name for t in tools) == TOOL_NAMES
     guard = ArgumentGuard({t.name: t.parameters for t in tools}, PROMPT_ARGS, strict_unknown_tool=strict_unknown_tool,
                           reject_list_cursors=reject_list_cursors)

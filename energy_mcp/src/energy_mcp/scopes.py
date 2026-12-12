@@ -17,7 +17,8 @@ READ_SCOPES = frozenset({"meters:read", "alerts:read", "reports:read"})
 WRITE_ANY_ALERT = "alerts:write"
 ALERT_ID = re.compile(r"ALR-[0-9]{4}")  # fullmatch; same rule as the tool's inputSchema
 
-TOOL_SCOPES = {"list_meters": "meters:read", "get_readings": "meters:read", "list_alerts": "alerts:read"}
+TOOL_SCOPES = {"list_meters": "meters:read", "get_readings": "meters:read", "check_meter": "meters:read",
+               "list_alerts": "alerts:read"}
 METHOD_SCOPES = {"resources/read": "reports:read", "prompts/get": "alerts:read"}
 
 

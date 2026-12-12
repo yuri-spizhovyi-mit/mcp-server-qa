@@ -30,11 +30,12 @@ async def test_every_tool_output_matches_its_output_schema(mode: str) -> None:
     calls = {
         "list_meters": {},
         "get_readings": {"meter_id": "MTR-0001"},
+        "check_meter": {"meter_id": "MTR-0001"},
         "list_alerts": {},
         "acknowledge_alert": {"alert_id": first_open},
     }
     assert set(calls) == set(TOOL_NAMES)
-    async with connect(build_server(world, identity=writer()), mode) as client:
+    async with connect(build_server(world, identity=writer(), check_step_seconds=0), mode) as client:
         schemas = {t.name: t.output_schema for t in (await client.list_tools()).tools}
         for name, arguments in calls.items():
             result = await client.call_tool(name, arguments)
@@ -46,7 +47,7 @@ async def test_every_tool_output_matches_its_output_schema(mode: str) -> None:
 async def test_tool_annotations_match_behaviour(mode: str) -> None:
     async with connect(build_server(), mode) as client:
         hints = {t.name: t.annotations for t in (await client.list_tools()).tools}
-    for reader in ("list_meters", "get_readings", "list_alerts"):
+    for reader in ("list_meters", "get_readings", "check_meter", "list_alerts"):
         assert hints[reader].read_only_hint is True, reader
         assert hints[reader].open_world_hint is False, reader
     ack = hints["acknowledge_alert"]

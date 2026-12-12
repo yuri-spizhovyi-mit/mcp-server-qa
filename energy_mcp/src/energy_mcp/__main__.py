@@ -13,6 +13,7 @@ unauthenticated HTTP mode.
 from __future__ import annotations
 
 import argparse
+import logging
 import os
 import sys
 import time
@@ -41,6 +42,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--rate-limit", type=int, default=60, help="HTTP only: requests per window per caller")
     parser.add_argument("--rate-window", type=float, default=60.0, help="HTTP only: window in seconds")
     parser.add_argument("--variant", choices=sorted(VARIANTS), help=argparse.SUPPRESS)  # broken copies, tests only
+    # check_meter's step length; tests shorten it so cancellation checks don't wait for 0.5 s steps
+    parser.add_argument("--check-step-seconds", type=float, default=0.5, help=argparse.SUPPRESS)
     return parser
 
 
@@ -51,13 +54,27 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("HTTP needs --public-key and --issuer (there is no unauthenticated HTTP mode)")
     if args.variant and VARIANTS[args.variant].transport != args.transport:  # its bug is planted on one transport only
         parser.error(f"--variant {args.variant} is a {VARIANTS[args.variant].transport} broken copy")
+    if not 0 <= args.check_step_seconds <= 10:
+        parser.error("--check-step-seconds must be between 0 and 10")
     if args.rate_limit < 1 or args.rate_window <= 0:
         parser.error("--rate-limit must be at least 1 and --rate-window above 0")
     return args
 
 
+def _log_to_stderr() -> None:
+    """energy_mcp's own INFO lines (a cancelled check_meter) go to stderr; on stdio, stdout is the protocol's."""
+    logger = logging.getLogger("energy_mcp")
+    if not logger.handlers:
+        handler = logging.StreamHandler(sys.stderr)
+        handler.setFormatter(logging.Formatter("energy_mcp: %(message)s"))
+        logger.addHandler(handler)
+        logger.setLevel(logging.INFO)
+        logger.propagate = False
+
+
 def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
+    _log_to_stderr()
     world = build_world(args.seed)
     variant = VARIANTS[args.variant] if args.variant else None
     if variant is not None:
@@ -68,18 +85,20 @@ def main(argv: list[str] | None = None) -> None:
         except ValueError as error:
             _parser().error(str(error))
         if variant is None:
-            run_stdio(build_server(world, identity=identity))
+            run_stdio(build_server(world, identity=identity, check_step_seconds=args.check_step_seconds))
         else:
             if variant.startup_stdout is not None:  # before the stdio transport claims stdout
                 print(variant.startup_stdout, flush=True)
-            run_stdio(build_server(world, identity=identity, **variant.server_options()),
-                      outgoing=variant.outgoing, answer_malformed=variant.answer_malformed)
+            run_stdio(build_server(world, identity=identity, check_step_seconds=args.check_step_seconds,
+                                   **variant.server_options()),
+                      outgoing=variant.outgoing, inbound=variant.inbound, answer_malformed=variant.answer_malformed)
         return
     with open(args.public_key, "rb") as key:
         settings = TokenSettings(issuer=args.issuer, audience=args.resource or f"http://{args.host}:{args.port}/mcp",
                                  public_key_pem=key.read())
     app, _ = build_http_app(world, settings=settings, clock=time.time, rate_limit=args.rate_limit,
-                            rate_window=args.rate_window, host=args.host)
+                            rate_window=args.rate_window, host=args.host,
+                            check_step_seconds=args.check_step_seconds)
     if variant is not None and variant.asgi is not None:
         app = variant.asgi(app)
     uvicorn.run(app, host=args.host, port=args.port)

@@ -69,7 +69,7 @@ async def test_unknown_tool_is_invalid_params(mode: str) -> None:
         with pytest.raises(MCPError) as caught:
             await client.call_tool("nosuch", {})
     assert (caught.value.error.code, caught.value.error.message) == (
-        INVALID_PARAMS, "Unknown tool; available: acknowledge_alert, get_readings, list_alerts, list_meters")
+        INVALID_PARAMS, "Unknown tool; available: acknowledge_alert, check_meter, get_readings, list_alerts, list_meters")
 
 
 async def test_non_object_arguments_are_invalid_params() -> None:

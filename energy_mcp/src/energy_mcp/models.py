@@ -43,3 +43,15 @@ class ReadingPage(BaseModel):
 
 class AlertList(BaseModel):
     alerts: list[Alert]
+
+
+class MeterCheck(BaseModel):
+    """check_meter's verdict: computed from the meter's readings and its open alerts."""
+
+    meter_id: str
+    steps: int  # diagnostic steps run, always all of them in a result
+    readings_checked: int
+    zero_hours: int  # hours that read exactly 0 kWh
+    peak_kwh: float
+    open_alerts: int
+    status: Literal["ok", "attention"]  # attention: an open alert or a zero hour
