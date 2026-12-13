@@ -41,3 +41,38 @@ jobs:
 
       - name: Tests (includes the traceability check, ENV-04)
         run: python -m pytest
+
+  # PROTO-12, PROTO-13: mcpqa against the official server-everything, and the TypeScript SDK
+  # client against energy_mcp. Node packages are pinned by interop/package-lock.json. In the
+  # tests job above these two tests skip (no node_modules); here MCPQA_REQUIRE_INTEROP=1
+  # turns a skip into a failure, so this job can't pass without running them.
+  interop:
+    name: interop (server-everything, TypeScript client)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: interop/package-lock.json
+
+      - name: Install pinned dependencies and both packages
+        run: python -m pip install -r requirements.txt
+
+      - name: Install the pinned Node packages
+        run: npm ci
+        working-directory: interop
+
+      - name: Interop tests
+        env:
+          MCPQA_REQUIRE_INTEROP: "1"
+        run: python -m pytest tests/test_server_everything.py tests/test_ts_interop.py

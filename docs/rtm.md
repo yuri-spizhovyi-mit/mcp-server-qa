@@ -5,14 +5,14 @@ hand. CI fails if a requirement has no test, a test cites an unknown requirement
 this file is stale (ENV-04). Full test lists: [`rtm.csv`](rtm.csv). The requirements:
 [`requirements.csv`](requirements.csv).
 
-**31 requirements, 31 traced: 145 requirement-test links.**
+**36 requirements, 36 traced: 159 requirement-test links.**
 
 | Area | Requirements | Links | High-risk |
 |---|---|---|---|
 | Environment | 5 | 20 | 3 |
-| Server | 8 | 39 | 5 |
+| Server | 9 | 44 | 5 |
 | Auth | 9 | 49 | 7 |
-| Protocol | 9 | 37 | 6 |
+| Protocol | 13 | 46 | 9 |
 
 | ID | Risk | Requirement | Tests |
 |---|---|---|---|
@@ -47,3 +47,8 @@ this file is stale (ENV-04). Full test lists: [`rtm.csv`](rtm.csv). The requirem
 | PROTO-05 | high | Invalid JSON is -32700 with id null; a non-request is -32600; an unknown method is -32601 (HTTP 404 on 2026-07-28); an unknown tool is -32602; on both revisions and transports. | `test_error_checks_catch_their_broken_copies`<br>`test_non_message_body_is_32600`<br>`test_a_client_response_is_still_handed_on` |
 | PROTO-06 | medium | Every declared list method paginates to an end without repeating an item, and an invalid cursor is -32602. | `test_pagination_checks_catch_their_broken_copies` |
 | PROTO-07 | medium | A 1 MiB string argument gets a clean answer (a result or -32602, never -32603 or silence) and the server keeps answering; over stdio, stdout carries only MCP messages. | `test_payload_checks_catch_their_broken_copies` |
+| SRV-09 | medium | check_meter(meter_id) is read-only, needs meters:read, runs 10 steps and reports progress n of 10 after each when the caller sent a progressToken; its result (readings checked, zero hours, peak, open alerts, status) is computed from the world; an unknown meter is a tool error. | `test_result_is_computed_from_the_world`<br>`test_acknowledging_changes_the_verdict`<br>`test_progress_is_reported_after_each_step`<br>`test_unknown_meter_is_a_tool_error`<br>`test_needs_meters_read` |
+| PROTO-10 | high | With --slow-call, a call cancelled with notifications/cancelled stops reporting progress (one notification already on its way is allowed) and is not answered, over stdio on both revisions and over HTTP on 2025-11-25; a cancellation of a finished, unknown or malformed request gets no reply and the server keeps answering; over HTTP, hanging up mid-call leaves the server answering. Each check has a broken copy it catches. | `test_cancellation_checks_catch_their_broken_copies` |
+| PROTO-11 | high | energy_mcp stops a cancelled check_meter (its log says so) over stdio on both revisions, over HTTP on 2025-11-25 by notification and on 2026-07-28 by closing the stream, and never answers a cancelled call, where the bare SDK answers -32800 over HTTP on 2025-11-25 (F-18); a call that is not cancelled runs all 10 steps. | `test_f18_bare_sdk_answers_a_cancelled_call_over_legacy_http`<br>`test_cancelled_check_meter_stops_over_stdio`<br>`test_cancelled_check_meter_stops_over_http`<br>`test_a_call_that_is_not_cancelled_finishes` |
+| PROTO-12 | high | mcpqa runs against the official server-everything (version pinned in interop/package.json) over stdio, with its long-running tool as --slow-call, and every check ends as interop/server-everything.expected.json records: each failure names a finding and the phrase its message carries, each skip is not applicable with a reason. | `test_the_pin_is_what_is_installed_and_recorded`<br>`test_server_everything_ends_as_recorded`<br>`test_ci_runs_this_with_node_and_no_skipping` |
+| PROTO-13 | medium | The TypeScript SDK client @modelcontextprotocol/client 2.4.0 starts energy_mcp over stdio, negotiates 2025-11-25 (legacy) or 2026-07-28 (pinned), lists the five tools and calls list_meters with the seeded world's answer. | `test_typescript_client_lists_and_calls_a_tool` |

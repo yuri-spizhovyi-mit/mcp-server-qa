@@ -11,7 +11,7 @@ import sys
 import threading
 import time
 from collections.abc import AsyncIterator, Iterator
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import AbstractContextManager, asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -69,27 +69,35 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
-@contextmanager
-def http_server(port: int, *extra: str, public_key: Path, issuer: str, timeout: float = 20.0) -> Iterator[str]:
+def http_server(port: int, *extra: str, public_key: Path, issuer: str, timeout: float = 20.0,
+                log: Path | None = None) -> AbstractContextManager[str]:
     """Run `python -m energy_mcp --transport http` on port; yield its MCP URL; stop it on exit.
 
     The process runs on the wall clock, so its tokens are minted with `now=time.time()`.
+    With `log`, its stderr is written to that file (readable once the block ends).
     """
-    proc = subprocess.Popen([sys.executable, "-m", "energy_mcp", "--transport", "http", "--port", str(port),
-                             "--public-key", str(public_key), "--issuer", issuer, *extra],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    return _http_process([sys.executable, "-m", "energy_mcp", "--transport", "http", "--port", str(port),
+                          "--public-key", str(public_key), "--issuer", issuer, *extra], port, timeout, log)
+
+
+@contextmanager
+def _http_process(argv: list[str], port: int, timeout: float, log: Path | None) -> Iterator[str]:
+    log_file = None if log is None else open(log, "w", encoding="utf-8")
+    proc = subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE if log_file is None else log_file,
+                            text=True)
     try:
         deadline = time.monotonic() + timeout
         while True:
             if proc.poll() is not None:
-                raise RuntimeError(f"energy_mcp exited with {proc.returncode}: {proc.stderr.read()}")
+                raise RuntimeError(f"energy_mcp exited with {proc.returncode}: "
+                                   f"{proc.stderr.read() if proc.stderr else log.read_text(encoding='utf-8')}")
             try:
                 socket.create_connection(("127.0.0.1", port), timeout=0.2).close()
                 break
             except OSError:
                 if time.monotonic() > deadline:
                     proc.kill()
-                    raise RuntimeError(f"energy_mcp did not listen on {port} in {timeout}s: {proc.stderr.read()}")
+                    raise RuntimeError(f"energy_mcp did not listen on {port} in {timeout}s")
                 time.sleep(0.1)
         yield f"http://127.0.0.1:{port}/mcp"
     finally:
@@ -99,7 +107,10 @@ def http_server(port: int, *extra: str, public_key: Path, issuer: str, timeout: 
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait()
-        proc.stderr.close()
+        if proc.stderr:
+            proc.stderr.close()
+        if log_file is not None:
+            log_file.close()
 
 
 class ManualClock:
@@ -237,14 +248,20 @@ class RawStdio:
             stream.close()
 
 
+def bare_http_server(script: Path, log: Path, timeout: float = 20.0) -> AbstractContextManager[str]:
+    """Run a bare SDK server script that serves Streamable HTTP on the port given as its argument."""
+    port = free_port()
+    return _http_process([sys.executable, str(script), str(port)], port, timeout, log)
+
+
 @contextmanager
-def authenticated_http_server(tmp_path: Path, *extra: str) -> Iterator[tuple[str, str]]:
+def authenticated_http_server(tmp_path: Path, *extra: str, log: Path | None = None) -> Iterator[tuple[str, str]]:
     """A real HTTP server process with its own issuer key; yields its URL and a wall-clock read token."""
     port = free_port()
     issuer = Issuer(audience=f"http://127.0.0.1:{port}/mcp")
     key = tmp_path / "issuer.pem"
     key.write_bytes(issuer.public_pem)
-    with http_server(port, *extra, public_key=key, issuer=issuer.issuer) as url:
+    with http_server(port, *extra, public_key=key, issuer=issuer.issuer, log=log) as url:
         yield url, issuer.mint(scope="meters:read alerts:read reports:read", now=time.time())
 
 
@@ -300,3 +317,26 @@ def run_mcpqa(workdir: Path, target: str, *extra: str, env: dict[str, str] | Non
         else:
             outcomes[key] = "passed"
     return McpqaReport(outcomes, messages, result.stdout + result.stderr)
+
+
+INTEROP = Path(__file__).resolve().parents[1] / "interop"
+
+
+def node_or_skip() -> str:
+    """Node, when it and `npm ci` in `interop/` are present. Otherwise skip with the reason, or fail
+    where `MCPQA_REQUIRE_INTEROP=1` (the `interop` CI job), so the job can't pass by skipping."""
+    import os
+    import shutil
+
+    import pytest
+
+    node = shutil.which("node")
+    missing = [] if node else ["node is not on PATH"]
+    if not (INTEROP / "node_modules" / "@modelcontextprotocol" / "server-everything" / "dist" / "index.js").is_file():
+        missing.append("interop/node_modules is not installed (npm ci in interop/)")
+    if missing:
+        reason = "; ".join(missing)
+        if os.environ.get("MCPQA_REQUIRE_INTEROP") == "1":
+            pytest.fail(f"MCPQA_REQUIRE_INTEROP=1 but {reason}")
+        pytest.skip(reason)
+    return node

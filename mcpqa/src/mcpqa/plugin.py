@@ -1,15 +1,16 @@
 """The mcpqa pytest plugin: run `pytest --pyargs mcpqa.conformance --target <server>`.
 
 Options: `--target` (PROTO-D3), `--token-env`, `--protocol-version` (repeatable; default
-both), `--allow-writes`, `--mcpqa-timeout`. A check whose precondition the target lacks
+both), `--allow-writes`, `--mcpqa-timeout`, `--slow-call` (PROTO-D6). A check whose precondition the target lacks
 calls `not_applicable(reason)`: it is reported as skipped with "not applicable: <reason>",
 never as a silent pass.
 """
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Iterator
-from typing import NoReturn
+from typing import Any, NoReturn
 
 import pytest
 
@@ -30,10 +31,20 @@ def pytest_addoption(parser: pytest.Parser) -> None:
                     help="revision to check (repeatable; default: both)")
     group.addoption("--allow-writes", action="store_true", help="also call tools not annotated readOnlyHint")
     group.addoption("--mcpqa-timeout", type=float, default=10.0, help="upper bound for any wait, seconds")
+    group.addoption("--slow-call", help='a tool call that takes seconds and reports progress, for the cancellation '
+                                        'checks: {"name": "tool", "arguments": {...}}')
 
 
 def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line("markers", "mcpqa_revisions(*versions): run a check only on these revisions")
+    config.addinivalue_line("markers", "mcpqa_last: run after every other check (it may leave a broken server broken)")
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Checks marked mcpqa_last go to the end, after pytest has grouped the rest by revision."""
+    items[:] = ([i for i in items if i.get_closest_marker("mcpqa_last") is None]
+                + [i for i in items if i.get_closest_marker("mcpqa_last") is not None])
 
 
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
@@ -54,6 +65,22 @@ def mcpqa_timeout(pytestconfig: pytest.Config) -> float:
 @pytest.fixture(scope="session")
 def allow_writes(pytestconfig: pytest.Config) -> bool:
     return pytestconfig.getoption("allow_writes")
+
+
+@pytest.fixture(scope="session")
+def slow_call_option(pytestconfig: pytest.Config) -> dict[str, Any] | None:
+    """`--slow-call`, parsed (PROTO-D6); None when not given."""
+    text = pytestconfig.getoption("slow_call")
+    if not text:
+        return None
+    try:
+        call = json.loads(text)
+    except ValueError:
+        raise pytest.UsageError("bad --slow-call: not JSON") from None
+    if (not isinstance(call, dict) or not isinstance(call.get("name"), str) or not call["name"]
+            or not isinstance(call.get("arguments", {}), dict) or set(call) - {"name", "arguments"}):
+        raise pytest.UsageError('bad --slow-call: use {"name": "tool", "arguments": {...}}')
+    return {"name": call["name"], "arguments": call.get("arguments", {})}
 
 
 @pytest.fixture(scope="session")

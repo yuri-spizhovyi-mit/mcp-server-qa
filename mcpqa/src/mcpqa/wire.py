@@ -53,10 +53,11 @@ def _matches(message: Any, expected: Any, accept_null_id: bool) -> bool:
 
 class StdioWire:
     """A server subprocess. Its first message may take `startup_timeout` (the process is still
-    starting); every later wait is bounded by `timeout`, so silence is never confused with startup."""
+    starting); every later wait is bounded by `timeout`, so silence is never confused with startup.
+    Its stderr is discarded unless `stderr` (a file) is given."""
 
     def __init__(self, argv: tuple[str, ...] | list[str], env: Mapping[str, str] | None = None,
-                 timeout: float = 10.0, startup_timeout: float = 30.0) -> None:
+                 timeout: float = 10.0, startup_timeout: float = 30.0, stderr: Any = None) -> None:
         self.timeout = timeout
         self._startup_left = max(startup_timeout, timeout)
         self.noise: list[str] = []
@@ -67,7 +68,8 @@ class StdioWire:
         # real server it started, not just the launcher (I4).
         group = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if sys.platform == "win32"
                  else {"start_new_session": True})
-        self.process = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        self.process = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                        stderr=subprocess.DEVNULL if stderr is None else stderr,
                                         env=dict(env) if env is not None else None, **group)
         threading.Thread(target=self._pump, daemon=True).start()
 
@@ -182,12 +184,59 @@ def parse_sse(text: str, expected: Any) -> dict[str, Any] | None:
     return None
 
 
+class HttpStream:
+    """One POST whose reply streams in on a thread of its own, so a check can watch its progress
+    notifications arrive, send other requests meanwhile, and hang up in the middle (`close`)."""
+
+    def __init__(self, client: httpx2.Client, url: str, body: bytes, headers: Mapping[str, str]) -> None:
+        self.status: int | None = None
+        self.events: queue.Queue[Any] = queue.Queue()  # each SSE event or JSON body, then _END
+        self._client, self._response = client, None
+        self._thread = threading.Thread(target=self._run, args=(url, body, dict(headers)), daemon=True)
+        self._thread.start()
+
+    def _run(self, url: str, body: bytes, headers: dict[str, str]) -> None:
+        try:
+            with self._client.stream("POST", url, content=body, headers=headers) as response:
+                self._response, self.status = response, response.status_code
+                if "text/event-stream" in response.headers.get("content-type", ""):
+                    for event in _sse_events(response.iter_lines()):
+                        self.events.put(event)
+                else:
+                    raw = response.read()
+                    try:
+                        self.events.put(json.loads(raw) if raw else None)
+                    except ValueError:
+                        pass
+        except Exception:  # a hang-up (ours or the server's) ends the stream; the check judges what it saw
+            pass
+        finally:
+            self.events.put(_END)
+
+    def next(self, deadline: float) -> Any:
+        """The next event, `_END` when the stream is over, or `TIMEOUT` at the deadline."""
+        try:
+            return self.events.get(timeout=max(0.0, deadline - time.monotonic()))
+        except queue.Empty:
+            return TIMEOUT
+
+    def close(self) -> None:
+        """Hang up: close the connection under the reader thread, bounded."""
+        self._client.close()
+        self._thread.join(timeout=10)
+
+
+_END, TIMEOUT = object(), object()
+END = _END
+
+
 class HttpWire:
     def __init__(self, url: str, token: str | None = None, timeout: float = 10.0,
                  transport: httpx2.BaseTransport | None = None) -> None:
         self.url, self.timeout = url, timeout
         self.session_headers: dict[str, str] = {}
         self._auth = {"authorization": f"Bearer {token}"} if token else {}
+        self._transport = transport
         self._client = httpx2.Client(transport=transport, timeout=timeout)
 
     def exchange(self, message: dict[str, Any] | bytes, headers: Mapping[str, str] | None = None,
@@ -235,6 +284,13 @@ class HttpWire:
         return Reply(status, parsed if isinstance(parsed, dict) else None, received)
 
     notify = exchange
+
+    def stream(self, message: dict[str, Any], headers: Mapping[str, str] | None = None) -> HttpStream:
+        """POST `message` on a connection of its own and return at once; see `HttpStream`."""
+        sent = {"content-type": "application/json", "accept": "application/json, text/event-stream",
+                **self._auth, **self.session_headers, **(headers or {})}
+        client = httpx2.Client(transport=self._transport, timeout=httpx2.Timeout(self.timeout, read=None))
+        return HttpStream(client, self.url, json.dumps(message).encode(), sent)
 
     def close(self) -> None:
         self._client.close()

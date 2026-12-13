@@ -8,7 +8,7 @@ from mcp_types.jsonrpc import INVALID_PARAMS
 
 from energy_mcp.access import Identity, identity_from_env
 from energy_mcp.scopes import READ_SCOPES, allows, needed
-from energy_mcp.server import build_server
+from energy_mcp.server import TOOL_NAMES, build_server
 from energy_mcp.world import build_world
 from servers import MODES, connect
 
@@ -22,6 +22,7 @@ def call(name: object, arguments: object = None) -> dict:
 NEEDED = [
     ("tools/call", call("list_meters", {}), {"meters:read"}),
     ("tools/call", call("get_readings", {"meter_id": "MTR-0001"}), {"meters:read"}),
+    ("tools/call", call("check_meter", {"meter_id": "MTR-0001"}), {"meters:read"}),
     ("tools/call", call("list_alerts"), {"alerts:read"}),
     ("tools/call", call(ACK, {"alert_id": "ALR-0042"}), {"alerts:write:ALR-0042"}),
     ("tools/call", call(ACK, {"alert_id": "ALR-0042\r\nX: y"}), {"alerts:write"}),
@@ -119,7 +120,7 @@ async def test_guard_refuses_without_scope_in_process(mode: str) -> None:
 @pytest.mark.anyio
 async def test_listing_needs_no_scope_in_process() -> None:
     async with connect(build_server(identity=Identity("op-1", frozenset())), "2026-07-28") as client:
-        assert len((await client.list_tools()).tools) == 4
+        assert len((await client.list_tools()).tools) == len(TOOL_NAMES)
         assert (await client.list_resources()).resources
         assert (await client.list_prompts()).prompts
 

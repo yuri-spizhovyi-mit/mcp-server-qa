@@ -14,6 +14,8 @@ from typing import Any
 
 import anyio
 import pytest
+
+from energy_mcp.server import TOOL_NAMES
 from mcp import Client
 
 from energy_mcp.edge import build_http_app
@@ -116,7 +118,7 @@ async def test_metadata_document(edge: Edge) -> None:
 async def test_valid_token_calls_tools_on_both_revisions(edge: Edge, issuer: Issuer, mode: str) -> None:
     async with running(edge.server), http(edge.app, issuer.mint(scope=READ), scheme="bearer") as client:
         async with mcp_over(client, mode) as mcp:
-            assert len((await mcp.list_tools()).tools) == 4
+            assert len((await mcp.list_tools()).tools) == len(TOOL_NAMES)
             result = await mcp.call_tool("list_meters", {})
     assert result.is_error is False and len(result.structured_content["meters"]) == 20
 
@@ -161,7 +163,7 @@ async def test_each_call_needs_its_scope(edge: Edge, issuer: Issuer, call: str) 
 async def test_listing_needs_only_a_valid_token(edge: Edge, issuer: Issuer) -> None:
     async with running(edge.server), http(edge.app, issuer.mint(scope="")) as client:
         async with mcp_over(client, "2026-07-28") as mcp:
-            assert len((await mcp.list_tools()).tools) == 4
+            assert len((await mcp.list_tools()).tools) == len(TOOL_NAMES)
             assert (await mcp.list_resources()).resources
             assert (await mcp.list_prompts()).prompts
 

@@ -191,3 +191,43 @@ Entry format:
   JSON-RPC 2.0 request, notification or response with 400 `-32600` "Invalid Request". It
   keeps the request's `id` when that is an integer or string and echoes nothing else
   (AUTH-D7). Held by `tests/test_http_auth.py::test_non_message_body_is_32600`.
+
+## F-18: Over HTTP on 2025-11-25, the SDK answers a call the client cancelled
+- Found by: the M3b spikes, pinned by
+  `tests/test_cancel_stops_work.py::test_f18_bare_sdk_answers_a_cancelled_call_over_legacy_http`.
+- Evidence: a bare `MCPServer` with a slow tool, over Streamable HTTP on 2025-11-25. After
+  `notifications/cancelled` (202), progress stops and the tool is interrupted, but the call's
+  SSE stream then carries `{"id": 5, "error": {"code": -32800, "message": "Request cancelled"}}`.
+  The cancellation page says a server SHOULD NOT send a response for a cancelled request, and
+  the SDK's own docstring says a cancelled request "is never answered". Over stdio, on both
+  revisions, the same SDK sends nothing, as the spec asks.
+- Status: worked around in `energy_mcp`. The HTTP edge drops a `-32800` answer from an SSE
+  stream, so the stream ends with no answer (PROTO-D8). Held by
+  `tests/test_cancel_stops_work.py::test_cancelled_check_meter_stops_over_http`.
+
+## F-19: `server-everything` stops checking the protocol version after its first request
+- Found by: `mcpqa`'s `test_unsupported_version_is_32022` against `server-everything` 2.4.1
+  (built on the TypeScript SDK 2.x) over stdio, in the M3b run (PROTO-12).
+- Evidence: on a new connection, a `2026-07-28`-style `tools/list` whose `_meta` names version
+  `1900-01-01` gets `-32022` with `data: {"supported": ["2026-07-28"], "requested": "1900-01-01"}`.
+  After any one request other than `server/discover` (a `tools/list`, a `resources/list`, a
+  `tools/call`), the same request gets a normal result, and so do `server/discover` and
+  `resources/list` at `1900-01-01`. On 2026-07-28 every request carries its own version, and
+  the server must refuse one it doesn't serve. The check only saw it because the cancellation
+  checks now run before it on the shared connection; on its own it passed.
+- Status: recorded, not ours to fix. `interop/server-everything.expected.json` expects this
+  failure. Reported upstream: not yet (owner's call).
+
+## F-20: `server-everything` answers nothing to a malformed stdio line
+- Found by: `test_parse_error_is_32700` and `test_invalid_request_is_32600` against
+  `server-everything` 2.4.1 over stdio (PROTO-12).
+- Evidence: invalid JSON and a JSON object that isn't a message get no answer on either
+  revision; the client waits for its timeout. It is F-13 again, in the TypeScript SDK.
+- Status: recorded, not ours to fix; expected in `interop/server-everything.expected.json`.
+
+## F-21: `server-everything` accepts a list cursor it never issued
+- Found by: `test_invalid_cursor_is_32602` against `server-everything` 2.4.1 (PROTO-12).
+- Evidence: `tools/list` with cursor `mcpqa-invalid-cursor` returns the first page, on both
+  revisions. The spec says an invalid cursor SHOULD be `-32602`. It is F-14 again, in the
+  TypeScript SDK.
+- Status: recorded, not ours to fix; expected in `interop/server-everything.expected.json`.

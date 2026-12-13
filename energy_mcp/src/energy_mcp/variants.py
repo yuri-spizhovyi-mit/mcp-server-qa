@@ -2,7 +2,7 @@
 
 Each exists to prove that an `mcpqa` conformance check can fail: `expected_failures` names
 the checks it must fail, and `tests/test_conformance.py` requires exactly that set. A bug is
-planted with SDK middleware, with an `outgoing` rewrite in the stdio front, with a flag that
+planted with SDK middleware, with an `outgoing` or `inbound` hook in the stdio front, with a flag that
 turns one of our own workarounds off, or with an ASGI wrapper for an HTTP-only check.
 """
 
@@ -13,6 +13,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Literal
 
+import anyio
 from mcp.shared.exceptions import MCPError
 from mcp_types.jsonrpc import INTERNAL_ERROR, METHOD_NOT_FOUND
 from starlette.types import ASGIApp, Receive, Scope, Send
@@ -27,6 +28,7 @@ class Variant:
     expected_failures: frozenset[str]
     middleware: tuple[Callable[[Any, Callable[[Any], Awaitable[Any]]], Awaitable[Any]], ...] = ()
     outgoing: Callable[[Message], Message | None] | None = None
+    inbound: Callable[[Message], tuple[bool, list[Message]]] | None = None
     asgi: Callable[[ASGIApp], ASGIApp] | None = None
     transport: Literal["stdio", "http"] = "stdio"
     answer_malformed: bool = True
@@ -176,6 +178,96 @@ def _ignore_header_mismatch(app: ASGIApp) -> ASGIApp:
     return wrapped
 
 
+CANCELLED = "notifications/cancelled"
+
+
+def _ignore_cancellation(message: Message) -> tuple[bool, list[Message]]:
+    """The server never hears a cancellation: the call runs on, reports progress and answers."""
+    return message.get("method") != CANCELLED, []
+
+
+class _CallTracker:
+    """Which requests are in flight: seen coming in, not yet answered."""
+
+    def __init__(self) -> None:
+        self.in_flight: set[int | str] = set()
+
+    @staticmethod
+    def _id(value: Any) -> int | str | None:
+        return value if isinstance(value, int | str) and not isinstance(value, bool) else None
+
+    def cancelled_id(self, message: Message) -> tuple[bool, int | str | None]:
+        """(is this a cancellation, the in-flight id it names or None); records requests as they come."""
+        if "method" in message and (request_id := self._id(message.get("id"))) is not None:
+            self.in_flight.add(request_id)
+        if message.get("method") != CANCELLED:
+            return False, None
+        params = message.get("params") if isinstance(message.get("params"), dict) else {}
+        named = self._id(params.get("requestId"))
+        return True, named if named in self.in_flight else None
+
+    def outgoing(self, message: Message) -> Message:
+        if "method" not in message and (answered := self._id(message.get("id"))) is not None:
+            self.in_flight.discard(answered)
+        return message
+
+
+class _AnswerCancelledCalls(_CallTracker):
+    """A running call that is cancelled stops, but is answered with -32800 as well (what the SDK
+    does over HTTP on 2025-11-25, F-18). Other cancellations are left alone."""
+
+    def inbound(self, message: Message) -> tuple[bool, list[Message]]:
+        is_cancel, running = self.cancelled_id(message)
+        if not is_cancel or running is None:
+            return True, []
+        return True, [{"jsonrpc": "2.0", "id": running, "error": {"code": -32800, "message": "Request cancelled"}}]
+
+
+class _AnswerLateCancels(_CallTracker):
+    """A cancellation of anything that isn't running (finished, unknown, malformed) is answered with an error."""
+
+    def inbound(self, message: Message) -> tuple[bool, list[Message]]:
+        is_cancel, running = self.cancelled_id(message)
+        if is_cancel and running is None:
+            return False, [{"jsonrpc": "2.0", "id": None, "error": {"code": -32602, "message": "No such request to cancel"}}]
+        return True, []
+
+
+_answers_cancelled, _answers_late = _AnswerCancelledCalls(), _AnswerLateCancels()
+
+
+def _hang_after_disconnect(app: ASGIApp) -> ASGIApp:
+    """Once a client hangs up in the middle of a response, every later request waits forever
+    (a lock that is never released when the client goes away)."""
+    poisoned = False
+
+    async def wrapped(scope: Scope, receive: Receive, send: Send) -> None:
+        nonlocal poisoned
+        if scope["type"] != "http":
+            await app(scope, receive, send)
+            return
+        if poisoned:
+            await anyio.sleep_forever()
+        finished = False
+
+        async def watching_receive() -> dict[str, Any]:
+            nonlocal poisoned
+            message = await receive()
+            if message["type"] == "http.disconnect" and not finished:
+                poisoned = True
+            return message
+
+        async def watching_send(message: dict[str, Any]) -> None:
+            nonlocal finished
+            if message["type"] == "http.response.body" and not message.get("more_body", False):
+                finished = True
+            await send(message)
+
+        await app(scope, watching_receive, watching_send)
+
+    return wrapped
+
+
 VARIANTS: dict[str, Variant] = {
     "legacy-initialize-without-server-info": Variant(
         "the initialize result has no serverInfo", "PROTO-02",
@@ -206,7 +298,8 @@ VARIANTS: dict[str, Variant] = {
         frozenset({"test_unknown_tool_is_32602"}), strict_unknown_tool=False, expected_message='Unknown tool: mcpqa-no-such-tool'),
     "undeclared-tools": Variant(
         "tools are served but not declared in the capabilities", "PROTO-04",
-        frozenset({"test_declared_capabilities_work"}), outgoing=_without_tools_capability, expected_message='SHOULD (the spec recommends this; it does not require it): expected error -32601', expected_skips=frozenset({"test_unknown_tool_is_32602", "test_large_argument_is_handled"})),
+        frozenset({"test_declared_capabilities_work"}), outgoing=_without_tools_capability, expected_message='SHOULD (the spec recommends this; it does not require it): expected error -32601', expected_skips=frozenset({"test_unknown_tool_is_32602", "test_large_argument_is_handled",
+                                                                                                                   "test_cancel_stops_progress", "test_cancel_gets_no_response"})),
     "accepts-any-cursor": Variant(
         "a cursor the server never issued is accepted and gives the first page (F-14)", "PROTO-06",
         frozenset({"test_invalid_cursor_is_32602"}), reject_list_cursors=False, expected_message='SHOULD (the spec recommends this; it does not require it): expected error -32602'),
@@ -226,4 +319,20 @@ VARIANTS: dict[str, Variant] = {
         "a structured log line on stdout: valid JSON, but not an MCP message", "PROTO-07",
         frozenset({"test_stdout_carries_only_messages"}),
         startup_stdout='{"level": "info", "msg": "energy_mcp starting"}', expected_message='not MCP messages on stdout: [\'{"level": "info"'),
+    "ignores-cancellation": Variant(
+        "notifications/cancelled never reaches the server: a cancelled call runs on and answers", "PROTO-10",
+        frozenset({"test_cancel_stops_progress", "test_cancel_gets_no_response"}), inbound=_ignore_cancellation,
+        expected_message="SHOULD (the spec recommends this; it does not require it): after cancelling"),
+    "answers-after-cancel": Variant(
+        "a cancelled call stops, but is answered with -32800 (F-18 over stdio)", "PROTO-10",
+        frozenset({"test_cancel_gets_no_response"}), inbound=_answers_cancelled.inbound, outgoing=_answers_cancelled.outgoing,
+        expected_message="SHOULD (the spec recommends this; it does not require it): after cancelling, the call was answered"),
+    "answers-late-cancel": Variant(
+        "a cancellation of a finished or unknown request is answered with an error", "PROTO-10",
+        frozenset({"test_late_cancel_is_ignored"}), inbound=_answers_late.inbound, outgoing=_answers_late.outgoing,
+        expected_message="MUST: a cancellation of"),
+    "hangs-after-disconnect": Variant(
+        "after a client hangs up mid-response, every later request waits forever", "PROTO-10",
+        frozenset({"test_disconnect_mid_call_is_harmless"}), asgi=_hang_after_disconnect, transport="http",
+        expected_message="MUST: after the client closed a call's stream"),
 }

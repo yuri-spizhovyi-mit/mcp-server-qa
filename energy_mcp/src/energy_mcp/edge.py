@@ -73,6 +73,49 @@ def _parse(body: bytes) -> Any:
     return message if isinstance(message, dict) else UNREADABLE
 
 
+REQUEST_CANCELLED = -32800  # the SDK's answer to a call the client cancelled (F-18)
+
+
+def _is_cancelled_answer(event: bytes) -> bool:
+    """True for an SSE event whose data is a JSON-RPC error -32800 (an answer to a cancelled call)."""
+    data = b"\n".join(line[5:].strip() for line in event.splitlines() if line.startswith(b"data:"))
+    try:
+        message = json.loads(data)
+    except ValueError:
+        return False
+    error = message.get("error") if isinstance(message, dict) else None
+    return isinstance(error, dict) and error.get("code") == REQUEST_CANCELLED and "id" in message
+
+
+def drop_cancelled_answers(send: Send) -> Send:
+    """PROTO-D8: pass an SSE response on event by event, leaving out answers to cancelled calls.
+
+    Over HTTP on 2025-11-25 mcp 2.3.0 answers a call the client cancelled with -32800 (F-18);
+    the spec says a cancelled request SHOULD get no answer, which is what stdio does. Other
+    responses pass unchanged.
+    """
+    streaming, pending = False, b""
+
+    async def filtered(message: Message) -> None:
+        nonlocal streaming, pending
+        if message["type"] == "http.response.start":
+            streaming = any(k.lower() == b"content-type" and b"text/event-stream" in v for k, v in message["headers"])
+            await send(message)
+            return
+        if message["type"] != "http.response.body" or not streaming:
+            await send(message)
+            return
+        pending += message.get("body", b"").replace(b"\r\n", b"\n")
+        more = message.get("more_body", False)
+        *events, pending = pending.split(b"\n\n")
+        if not more and pending:
+            events, pending = [*events, pending], b""
+        kept = b"".join(event + b"\n\n" for event in events if not _is_cancelled_answer(event))
+        await send({"type": "http.response.body", "body": kept, "more_body": more})
+
+    return filtered
+
+
 async def _respond(send: Send, status: int, body: dict[str, Any], headers: dict[str, str] | None = None) -> None:
     payload = json.dumps(body).encode()
     raw = [(b"content-type", b"application/json"), (b"content-length", str(len(payload)).encode())]
@@ -181,16 +224,17 @@ class AuthEdge:
 
         reset = auth_context_var.set(user)
         try:
-            await self.app(scope, replay, send)
+            await self.app(scope, replay, drop_cancelled_answers(send))
         finally:
             auth_context_var.reset(reset)
 
 
 def build_http_app(world: World, *, settings: TokenSettings, clock: Callable[[], float],
                    wall_clock: Callable[[], datetime] = utc_now, rate_limit: int = 60, rate_window: float = 60.0,
-                   max_body: int = MAX_BODY, host: str = "127.0.0.1") -> tuple[AuthEdge, MCPServer]:
+                   max_body: int = MAX_BODY, host: str = "127.0.0.1",
+                   check_step_seconds: float = 0.5) -> tuple[AuthEdge, MCPServer]:
     """The server behind the edge has no fallback scopes (AUTH-D6): bypass the edge and nothing is allowed."""
-    server = build_server(world, clock=wall_clock, identity=NO_ACCESS)
+    server = build_server(world, clock=wall_clock, identity=NO_ACCESS, check_step_seconds=check_step_seconds)
     # host: the SDK's DNS-rebinding check accepts only this host's names in the Host header
     edge = AuthEdge(server.streamable_http_app(host=host), JwtVerifier(settings, clock), resource_url=settings.audience,
                     issuer=settings.issuer, limiter=RateLimiter(rate_limit, rate_window, clock), max_body=max_body)

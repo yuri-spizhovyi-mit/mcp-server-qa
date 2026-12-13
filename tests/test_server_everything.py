@@ -1,0 +1,65 @@
+"""PROTO-12: mcpqa runs against a server we didn't write, the official `server-everything`
+(pinned in `interop/package.json`), and each check ends exactly as recorded.
+
+`interop/server-everything.expected.json` holds the outcome of every check on each revision.
+A failure must name the finding that explains it (`docs/findings.md`); a skip is "not
+applicable" with its reason. Any difference (the server changed, or a check did) fails this
+test until the file and a finding are updated.
+
+It needs Node and `npm ci` in `interop/`. Without them it is skipped with that reason, except
+where `MCPQA_REQUIRE_INTEROP=1` is set (the `interop` CI job), where it fails instead.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+from servers import INTEROP, node_or_skip, run_mcpqa
+
+pytestmark = pytest.mark.req("PROTO-12")
+
+ROOT = INTEROP.parent
+SERVER = INTEROP / "node_modules" / "@modelcontextprotocol" / "server-everything"
+EXPECTED = INTEROP / "server-everything.expected.json"
+
+
+def test_the_pin_is_what_is_installed_and_recorded() -> None:
+    node_or_skip()
+    pinned = json.loads((INTEROP / "package.json").read_text(encoding="utf-8"))["dependencies"]
+    installed = json.loads((SERVER / "package.json").read_text(encoding="utf-8"))["version"]
+    expected = json.loads(EXPECTED.read_text(encoding="utf-8"))
+    assert pinned["@modelcontextprotocol/server-everything"] == installed == expected["version"]
+
+
+def test_server_everything_ends_as_recorded(tmp_path: Path) -> None:
+    node = node_or_skip()
+    expected = json.loads(EXPECTED.read_text(encoding="utf-8"))
+    target = "stdio:" + json.dumps([node, str(SERVER / "dist" / "index.js"), "stdio"])
+    report = run_mcpqa(tmp_path, target, "--slow-call", json.dumps(expected["slow_call"]))
+    seen = {f"{name}[{revision}]": outcome for (name, revision), outcome in report.outcomes.items()}
+    recorded = {key: entry["outcome"] for key, entry in expected["checks"].items()}
+    assert seen == recorded, report.output[-4000:]
+    findings = set(re.findall(r"^## (F-\d+):", (ROOT / "docs" / "findings.md").read_text(encoding="utf-8"), re.M))
+    for key, entry in expected["checks"].items():
+        if entry["outcome"] == "failed":
+            assert entry.get("finding") in findings, f"{key} fails without a finding"
+            assert entry["says"] in report.messages[(key.partition("[")[0], key.partition("[")[2].rstrip("]"))], key
+        if entry["outcome"] == "skipped":
+            assert report.messages[(key.partition("[")[0], key.partition("[")[2].rstrip("]"))].startswith(
+                "not applicable: "), key
+
+
+def test_ci_runs_this_with_node_and_no_skipping() -> None:
+    import yaml
+
+    job = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))["jobs"]["interop"]
+    steps = job["steps"]
+    node = next(s for s in steps if s.get("uses", "").startswith("actions/setup-node@"))
+    assert node["with"]["node-version"] == "24"  # server-everything 2.4.1 needs Node >= 24
+    assert any(s.get("run") == "npm ci" and s.get("working-directory") == "interop" for s in steps)
+    run = next(s for s in steps if "tests/test_server_everything.py" in s.get("run", ""))
+    assert run["env"]["MCPQA_REQUIRE_INTEROP"] == "1" and "tests/test_ts_interop.py" in run["run"]

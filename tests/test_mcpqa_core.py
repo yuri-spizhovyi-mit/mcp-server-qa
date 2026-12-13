@@ -14,6 +14,8 @@ from pathlib import Path
 import httpx2
 import pytest
 
+from energy_mcp.server import TOOL_NAMES
+
 from mcpqa.protocol import LEGACY, MODERN, Session
 from mcpqa.target import Target, parse_target
 from mcpqa.wire import HttpWire, MismatchedReply, StdioWire, parse_sse
@@ -116,7 +118,7 @@ def test_session_opens_both_revisions_over_stdio() -> None:
             tools = session.request("tools/list")
         assert set(session.capabilities) >= {"tools", "resources", "prompts"}, revision
         assert (opened.get("protocolVersion") == LEGACY) if revision == LEGACY else (MODERN in opened["supportedVersions"])
-        assert len(tools.message["result"]["tools"]) == 4, revision
+        assert len(tools.message["result"]["tools"]) == len(TOOL_NAMES), revision
 
 
 def test_session_opens_both_revisions_over_http(tmp_path: Path) -> None:
@@ -129,7 +131,7 @@ def test_session_opens_both_revisions_over_http(tmp_path: Path) -> None:
                 tools = session.request("tools/list")
             finally:
                 wire.close()
-            assert tools.status == 200 and len(tools.message["result"]["tools"]) == 4, revision
+            assert tools.status == 200 and len(tools.message["result"]["tools"]) == len(TOOL_NAMES), revision
 
 
 def test_plugin_reports_not_applicable(pytester: pytest.Pytester) -> None:

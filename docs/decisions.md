@@ -197,6 +197,41 @@ Entry format:
 - Held by: `tests/test_stdio_front.py::test_malformed_lines_get_an_answer`,
   `tests/test_conformance.py::test_error_checks_catch_their_broken_copies` (`drops-malformed`)
 
+## PROTO-D6: How does mcpqa get a call it can cancel?
+- Decision: `--slow-call '{"name": "tool", "arguments": {...}}'` names a tool call that takes
+  a few seconds and reports progress. It must be annotated `readOnlyHint: true` unless
+  `--allow-writes` is given. Without it the cancellation checks are "not applicable: no
+  --slow-call given". `energy_mcp`: `check_meter` with `{"meter_id": "MTR-0001"}`;
+  `server-everything`: `trigger-long-running-operation` with `{"duration": 5, "steps": 10}`.
+- Why: a check can only cancel something that is still running, and only the person running
+  `mcpqa` knows which call on their server is slow and safe to start. Guessing (the first tool
+  with a `duration` argument) would call tools nobody chose.
+- Held by: `tests/test_conformance.py::test_cancellation_checks_catch_their_broken_copies`,
+  `tests/test_conformance.py::test_clean_server_passes`
+
+## PROTO-D7: What does "the call stopped" mean from outside?
+- Decision: wait for two progress notifications and measure the interval between them, then
+  cancel and watch for three intervals (at least 0.5 s, at most `--mcpqa-timeout`). One progress
+  notification after the cancellation is allowed (it may already have been on its way); any
+  more fails. "No answer" is watched until the call has been quiet for three intervals, so a
+  call that runs on is seen to its end. Over HTTP on 2026-07-28 both checks are "not
+  applicable": the cancellation is closing the call's stream, and after that nothing the call
+  does can be seen. `test_disconnect_mid_call_is_harmless` covers that case from outside, and
+  the repo's own tests read `energy_mcp`'s log (PROTO-11).
+- Why: progress is the only thing about a call's work that a client can see. Requiring no
+  progress at all after the cancellation would fail correct servers on a race the spec says
+  both sides must tolerate. Both checks are SHOULDs, as the spec words them (PROTO-D5).
+- Held by: `tests/test_conformance.py::test_cancellation_checks_catch_their_broken_copies`
+  (`ignores-cancellation`, `answers-after-cancel`)
+
+## PROTO-D8: What does `energy_mcp` send on the stream of a call the client cancelled?
+- Decision: nothing. The HTTP edge drops a `-32800` answer from an SSE response, so the
+  stream ends without an answer, as stdio does.
+- Why: the spec says a cancelled request SHOULD get no response, and mcp 2.3.0 answers one
+  over HTTP on 2025-11-25 (F-18). Dropping one specific error code is narrow: no other answer
+  carries `-32800`, which the SDK uses only for cancelled requests.
+- Held by: `tests/test_cancel_stops_work.py::test_cancelled_check_meter_stops_over_http`
+
 ## SRV-D1: What does a call with arguments that break the tool's schema return?
 - Decision: a tool execution error (`isError: true`), as the spec lists input validation
   errors. The text is `Invalid arguments for tool <name>: <path>: <rule>; ...`. It names the
