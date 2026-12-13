@@ -263,3 +263,23 @@ Entry format:
 - Status: open, cause unknown. Since then the contract checks stop at the first call that
   gets no answer and name its input, and the test prints the server's log, so the next
   occurrence says which call hung and what the server logged.
+
+## F-25: A pydantic docstring becomes text the model reads (found by the planted-change test)
+- Found by: `tests/test_surface_diff.py::test_diff_of_v1_and_v2_is_exactly_the_planted_changes`,
+  M4b, while building the v2 surface.
+- Evidence: the diff reported `needs-review tool get_readings outputSchema/description`, a change
+  nobody planted. The new `ReadingPageV2` model had a docstring for the next developer; pydantic
+  publishes a model's docstring as its schema's `description`, so it went out in `tools/list`.
+- Status: fixed (the note is a comment now). The lesson: a code comment and published text are
+  one keystroke apart, and only a test that compares the whole surface notices. v1's `MeterCheck`
+  docstring is published the same way, on purpose, and is in the committed snapshot.
+
+## F-26: The oracle test agreed with the rule table, not with the rules (harness bug)
+- Found by: planting a bug in `mcpqa/compat.py` (an optional property added to an open schema
+  reported as widening) before pushing, M4b.
+- Evidence: `test_each_schema_rule` failed, but `test_the_oracle_agrees_with_each_schema_rule`
+  still passed: it compared the oracle with the expected effects written in the test's own
+  table, so it checked the table and never the code.
+- Status: fixed. The oracle test now compares the oracle with what `schema_changes` returns, and
+  the same planted bug fails both tests. A check is only worth what it compares against.
+

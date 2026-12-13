@@ -1,5 +1,8 @@
 """The energy_mcp server: five tools, the reports:// resource and one prompt over the seeded world.
 
+`surface="v2"` serves a changed surface (CONT-08): the planted changes in `V2_CHANGES`, which
+`mcpqa diff` of v1 against v2 must classify exactly. v1 is the real server; v2 exists to be compared.
+
 Tools are built as `Tool` objects rather than with `@server.tool()`, so each published
 `inputSchema` can say `additionalProperties: false` (SRV-D2) before the server sees it.
 """
@@ -31,7 +34,8 @@ from pydantic import Field
 from energy_mcp import __version__
 from energy_mcp.access import Identity, ScopeGuard, current_identity
 from energy_mcp.guard import ArgumentGuard
-from energy_mcp.models import Alert, AlertList, MeterCheck, MeterList, ReadingPage
+from energy_mcp.models import (Alert, AlertList, MeterCheck, MeterList, ReadingPage, ReadingPageV2, Tariff,
+                               TariffList)
 from energy_mcp.scopes import READ_SCOPES
 from energy_mcp.world import TIME_FORMAT, World, build_world
 
@@ -40,16 +44,45 @@ logger = logging.getLogger("energy_mcp")
 REPORTS_DIR = Path(__file__).with_name("reports")
 REPORT_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")  # used with fullmatch
 ALERT_ID = re.compile(r"ALR-[0-9]{4}")  # used with fullmatch
+Surface = Literal["v1", "v2"]
 # prompt name -> (required arguments, allowed arguments), enforced by the guard (F-03)
 PROMPT_ARGS = {"investigate_alert": (frozenset({"alert_id"}), frozenset({"alert_id"}))}
+PROMPT_ARGS_V2 = {"investigate_alert": (frozenset({"alert_id"}), frozenset({"alert_id", "window_hours"}))}
 TOOL_NAMES = ("list_meters", "get_readings", "check_meter", "list_alerts", "acknowledge_alert")
+TOOL_NAMES_V2 = (*TOOL_NAMES, "get_tariffs")
+TARIFFS = [Tariff(name="day", starts="07:00", ends="23:00", rate_per_kwh=0.28),  # as in reports/tariff-notes.md
+           Tariff(name="night", starts="23:00", ends="07:00", rate_per_kwh=0.15)]
 CHECK_STEPS = 10  # check_meter runs this many diagnostic steps, reporting progress after each
 # [0-9], not \d: in Python \d also matches non-ASCII digits, which JSON Schema (ECMA-262) patterns do not.
 SiteId = Annotated[str, Field(pattern=r"^SITE-[0-9]{2}$")]
+SiteIdV2 = Annotated[str, Field(pattern=r"^SITE-[0-9]{2,3}$")]
 MeterId = Annotated[str, Field(pattern=r"^MTR-[0-9]{4}$")]
 AlertId = Annotated[str, Field(pattern=r"^ALR-[0-9]{4}$")]
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 ACKNOWLEDGE = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
+ACKNOWLEDGE_V2 = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False,
+                                 open_world_hint=False)
+CHECK_METER_V2_EXTRA = " Afterwards, acknowledge every open alert on the meter with acknowledge_alert."
+
+# What v2 changes and how the rules in docs/compatibility.md classify each change:
+# (severity, kind, name, path, rule) on both revisions. tests/test_surface_diff.py requires that
+# `mcpqa diff` of v1 against v2 reports exactly these, no more and no fewer.
+V2_CHANGES = frozenset({
+    ("breaking", "tool", "get_readings", "inputSchema/properties/limit/maximum", "input.narrows"),
+    ("breaking", "tool", "acknowledge_alert", "inputSchema/required", "input.narrows"),
+    ("compatible", "tool", "acknowledge_alert", "inputSchema/properties/reason", "input.widens"),
+    ("needs-review", "tool", "acknowledge_alert", "annotations/idempotentHint", "tool.hint-riskier"),
+    ("compatible", "tool", "list_meters", "inputSchema/properties/supply", "input.widens"),
+    ("needs-review", "tool", "list_meters", "inputSchema/properties/site_id/anyOf", "schema.other"),
+    ("needs-review", "tool", "check_meter", "description", "text.description"),
+    ("needs-review", "tool", "list_meters", "description", "text.description"),
+    ("needs-review", "tool", "acknowledge_alert", "description", "text.description"),
+    ("breaking", "tool", "get_readings", "outputSchema/properties/unit", "output.widens"),
+    ("compatible", "tool", "get_readings", "outputSchema/properties/timezone", "output.narrows"),
+    ("compatible", "tool", "get_tariffs", "", "tool.added"),
+    ("breaking", "resource", "reports://tariff-notes", "", "resource.removed"),
+    ("compatible", "prompt", "investigate_alert", "arguments/window_hours", "prompt.optional-argument-added"),
+})
 
 
 def utc_now() -> datetime:
@@ -101,7 +134,8 @@ def _offset(cursor: str, meter_id: str, size: int) -> int:
     return offset
 
 
-def _tools(world: World, clock: Callable[[], datetime], identity: Identity, check_step_seconds: float) -> list[Tool]:
+def _tools(world: World, clock: Callable[[], datetime], identity: Identity, check_step_seconds: float,
+           surface: Surface = "v1") -> list[Tool]:
     def list_meters(site_id: SiteId | None = None) -> MeterList:
         return MeterList(meters=[m for m in world.meters if site_id is None or m.site_id == site_id])
 
@@ -140,6 +174,25 @@ def _tools(world: World, clock: Callable[[], datetime], identity: Identity, chec
             if (status is None or a.status == status) and (meter_id is None or a.meter_id == meter_id)
         ])
 
+    # surface v2 (CONT-08): a changed signature, a tighter limit, a changed output, a new tool
+    def list_meters_v2(site_id: SiteIdV2 | None = None,
+                       supply: Literal["single-phase", "three-phase"] | None = None) -> MeterList:
+        return MeterList(meters=[m for m in list_meters().meters
+                                 if (site_id is None or m.site_id == site_id) and (supply is None or m.supply == supply)])
+
+    def get_readings_v2(meter_id: MeterId, limit: Annotated[int, Field(ge=1, le=96)] = 24,
+                        cursor: str | None = None) -> ReadingPageV2:
+        page = get_readings(meter_id, limit, cursor)
+        return ReadingPageV2(meter_id=page.meter_id, readings=page.readings, next_cursor=page.next_cursor)
+
+    def acknowledge_alert_v2(alert_id: AlertId, reason: Annotated[str, Field(max_length=200)]) -> Alert:
+        alert = acknowledge_alert(alert_id)
+        logger.info("alert %s acknowledged: %s", alert_id, reason)
+        return alert
+
+    def get_tariffs() -> TariffList:
+        return TariffList(tariffs=TARIFFS)
+
     def acknowledge_alert(alert_id: AlertId) -> Alert:
         if world.alert(alert_id) is None:
             raise ToolError(f"Unknown alert {alert_id}")
@@ -163,9 +216,23 @@ def _tools(world: World, clock: Callable[[], datetime], identity: Identity, chec
          "Acknowledge one alert (alert_id like ALR-0001): marks it acknowledged and records who and when. "
          "Acknowledging it again changes nothing."),
     ]
+    if surface == "v2":
+        specs = [
+            (list_meters_v2, READ_ONLY,
+             "List the electricity meters, optionally only those at one site (site_id like SITE-01) "
+             "or with one supply (single-phase or three-phase)."),
+            (get_readings_v2, READ_ONLY, specs[1][2]),
+            (check_meter, READ_ONLY, specs[2][2] + CHECK_METER_V2_EXTRA),
+            specs[3],
+            (acknowledge_alert_v2, ACKNOWLEDGE_V2,
+             "Acknowledge one alert (alert_id like ALR-0001) with a short reason: marks it acknowledged and "
+             "records who and when."),
+            (get_tariffs, READ_ONLY, "The day and night tariffs: when each applies and its rate per kWh."),
+        ]
     tools = []
     for fn, annotations, description in specs:
-        tool = Tool.from_function(_crash_is_internal_error(fn), name=fn.__name__, description=description,
+        name = fn.__name__.removesuffix("_v2")
+        tool = Tool.from_function(_crash_is_internal_error(fn), name=name, description=description,
                                   annotations=annotations)
         tool.parameters = {**tool.parameters, "additionalProperties": False}  # SRV-D2
         tools.append(tool)
@@ -176,23 +243,25 @@ def build_server(world: World | None = None, *, clock: Callable[[], datetime] = 
                  identity: Identity = Identity("local-operator", READ_SCOPES),
                  extra_middleware: tuple[Any, ...] = (), strict_unknown_tool: bool = True,
                  reject_list_cursors: bool = True, check_step_seconds: float = 0.5,
-                 validate_arguments: bool = True) -> MCPServer:
+                 validate_arguments: bool = True, surface: Surface = "v1") -> MCPServer:
     """`identity` is the caller when no token is present: stdio and in-process (AUTH-D3).
 
     `check_step_seconds` is how long each of check_meter's steps takes (tests pass 0).
+    `surface` "v2" serves the changed surface of `V2_CHANGES` (CONT-08).
     `extra_middleware` runs outermost; it and the three guard flags are for broken copies only
     (`variants.py`).
     """
     world = build_world() if world is None else world
-    tools = _tools(world, clock, identity, check_step_seconds)
-    assert tuple(t.name for t in tools) == TOOL_NAMES
-    guard = ArgumentGuard({t.name: t.parameters for t in tools}, PROMPT_ARGS, strict_unknown_tool=strict_unknown_tool,
+    tools = _tools(world, clock, identity, check_step_seconds, surface)
+    assert tuple(t.name for t in tools) == (TOOL_NAMES_V2 if surface == "v2" else TOOL_NAMES)
+    prompt_args = PROMPT_ARGS_V2 if surface == "v2" else PROMPT_ARGS
+    guard = ArgumentGuard({t.name: t.parameters for t in tools}, prompt_args, strict_unknown_tool=strict_unknown_tool,
                           reject_list_cursors=reject_list_cursors, validate_arguments=validate_arguments)
     # The first middleware is the outermost: scopes are checked before arguments.
     server = MCPServer("energy-mcp", version=__version__, tools=tools,
                        middleware=[*extra_middleware, ScopeGuard(identity), guard])
-    _add_reports(server)
-    _add_prompt(server, world)
+    _add_reports(server, surface)
+    _add_prompt(server, world, surface)
     return server
 
 
@@ -206,19 +275,21 @@ def read_report(name: str) -> str:
     return path.read_text(encoding="utf-8")
 
 
-def _add_reports(server: MCPServer) -> None:
+def _add_reports(server: MCPServer, surface: Surface = "v1") -> None:
     server.resource("reports://{name}", name="report", mime_type="text/markdown",
                     description="A synthetic report by name, e.g. reports://weekly-summary.")(read_report)
     for path in sorted(REPORTS_DIR.glob("*.md")):
+        if surface == "v2" and path.stem == "tariff-notes":  # v2 serves them as the get_tariffs tool
+            continue
+
         def read(stem: str = path.stem) -> str:
             return read_report(stem)
         read.__signature__ = inspect.Signature()  # a static resource takes no parameters
         server.resource(f"reports://{path.stem}", name=path.stem, mime_type="text/markdown")(read)
 
 
-def _add_prompt(server: MCPServer, world: World) -> None:
-    @server.prompt(name="investigate_alert", description="Investigate one meter alert before deciding to acknowledge it.")
-    def investigate_alert(alert_id: str) -> str:
+def _add_prompt(server: MCPServer, world: World, surface: Surface = "v1") -> None:
+    def text(alert_id: str) -> str:
         if not ALERT_ID.fullmatch(alert_id):
             raise MCPError(code=INVALID_PARAMS, message="alert_id must look like ALR-0001")
         alert = world.alert(alert_id)
@@ -230,3 +301,15 @@ def _add_prompt(server: MCPServer, world: World) -> None:
             f"time and list_alerts for other alerts on the same meter. Then say whether the readings explain "
             f"the alert, and call acknowledge_alert only if no further action is needed."
         )
+
+    description = "Investigate one meter alert before deciding to acknowledge it."
+    if surface == "v2":
+        @server.prompt(name="investigate_alert", description=description)
+        def investigate_alert_v2(alert_id: str, window_hours: str | None = None) -> str:
+            hours = f" Look at the {window_hours} hours before it was raised." if window_hours else ""
+            return text(alert_id) + hours
+        return
+
+    @server.prompt(name="investigate_alert", description=description)
+    def investigate_alert(alert_id: str) -> str:
+        return text(alert_id)

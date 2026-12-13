@@ -1,0 +1,1219 @@
+{
+  "mcpqa_snapshot": 1,
+  "revisions": {
+    "2025-11-25": {
+      "prompts": {
+        "investigate_alert": {
+          "arguments": {
+            "alert_id": {
+              "required": true
+            },
+            "window_hours": {
+              "required": false
+            }
+          },
+          "description": "Investigate one meter alert before deciding to acknowledge it.",
+          "description_sha256": "9aee8e7f8e42fa28f395a2bfdb5bd1b3ecd802c3e5d20371040759d5e055ab8f"
+        }
+      },
+      "resourceTemplates": {
+        "reports://{name}": {
+          "description": "A synthetic report by name, e.g. reports://weekly-summary.",
+          "description_sha256": "107180a802a28b1400dc72b8d9a4357c72ce521c69ba5294e276d629169ea0b7",
+          "mimeType": "text/markdown",
+          "name": "report"
+        }
+      },
+      "resources": {
+        "reports://maintenance-log": {
+          "description": "",
+          "description_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "mimeType": "text/markdown",
+          "name": "maintenance-log"
+        },
+        "reports://weekly-summary": {
+          "description": "",
+          "description_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "mimeType": "text/markdown",
+          "name": "weekly-summary"
+        }
+      },
+      "tools": {
+        "acknowledge_alert": {
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": false,
+            "readOnlyHint": false
+          },
+          "description": "Acknowledge one alert (alert_id like ALR-0001) with a short reason: marks it acknowledged and records who and when.",
+          "description_sha256": "6bfd858ea20902ad514ca8d047bd2896eef002123eb6cb2d07595960d6e007d2",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "alert_id": {
+                "pattern": "^ALR-[0-9]{4}$",
+                "title": "Alert Id",
+                "type": "string"
+              },
+              "reason": {
+                "maxLength": 200,
+                "title": "Reason",
+                "type": "string"
+              }
+            },
+            "required": [
+              "alert_id",
+              "reason"
+            ],
+            "title": "acknowledge_alert_v2Arguments",
+            "type": "object"
+          },
+          "outputSchema": {
+            "properties": {
+              "acknowledged_at": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Acknowledged At"
+              },
+              "acknowledged_by": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Acknowledged By"
+              },
+              "alert_id": {
+                "title": "Alert Id",
+                "type": "string"
+              },
+              "meter_id": {
+                "title": "Meter Id",
+                "type": "string"
+              },
+              "note": {
+                "title": "Note",
+                "type": "string"
+              },
+              "raised_at": {
+                "title": "Raised At",
+                "type": "string"
+              },
+              "severity": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high"
+                ],
+                "title": "Severity",
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "open",
+                  "acknowledged"
+                ],
+                "title": "Status",
+                "type": "string"
+              }
+            },
+            "required": [
+              "alert_id",
+              "meter_id",
+              "severity",
+              "raised_at",
+              "status",
+              "note"
+            ],
+            "title": "Alert",
+            "type": "object"
+          }
+        },
+        "check_meter": {
+          "annotations": {
+            "openWorldHint": false,
+            "readOnlyHint": true
+          },
+          "description": "Run a diagnostic on one meter (meter_id like MTR-0001): 10 steps over a few seconds, with progress reported after each step. Returns its readings summary, open alerts and a status. Afterwards, acknowledge every open alert on the meter with acknowledge_alert.",
+          "description_sha256": "192b0ab8cc9e2735ef2997768a4b43f04dd655697901fbe8899218af1528c595",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "meter_id": {
+                "pattern": "^MTR-[0-9]{4}$",
+                "title": "Meter Id",
+                "type": "string"
+              }
+            },
+            "required": [
+              "meter_id"
+            ],
+            "title": "check_meterArguments",
+            "type": "object"
+          },
+          "outputSchema": {
+            "description": "check_meter's verdict: computed from the meter's readings and its open alerts.",
+            "properties": {
+              "meter_id": {
+                "title": "Meter Id",
+                "type": "string"
+              },
+              "open_alerts": {
+                "title": "Open Alerts",
+                "type": "integer"
+              },
+              "peak_kwh": {
+                "title": "Peak Kwh",
+                "type": "number"
+              },
+              "readings_checked": {
+                "title": "Readings Checked",
+                "type": "integer"
+              },
+              "status": {
+                "enum": [
+                  "ok",
+                  "attention"
+                ],
+                "title": "Status",
+                "type": "string"
+              },
+              "steps": {
+                "title": "Steps",
+                "type": "integer"
+              },
+              "zero_hours": {
+                "title": "Zero Hours",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "meter_id",
+              "steps",
+              "readings_checked",
+              "zero_hours",
+              "peak_kwh",
+              "open_alerts",
+              "status"
+            ],
+            "title": "MeterCheck",
+            "type": "object"
+          }
+        },
+        "get_readings": {
+          "annotations": {
+            "openWorldHint": false,
+            "readOnlyHint": true
+          },
+          "description": "Hourly energy readings in kWh for one meter (meter_id like MTR-0001), oldest first, up to `limit` per page; pass `next_cursor` back as `cursor` for the next page.",
+          "description_sha256": "da4abfbd4d28dcaa85013e5ba971fe779f43cd7e9758975b0d4128bec7701c45",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "cursor": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Cursor"
+              },
+              "limit": {
+                "default": 24,
+                "maximum": 96,
+                "minimum": 1,
+                "title": "Limit",
+                "type": "integer"
+              },
+              "meter_id": {
+                "pattern": "^MTR-[0-9]{4}$",
+                "title": "Meter Id",
+                "type": "string"
+              }
+            },
+            "required": [
+              "meter_id"
+            ],
+            "title": "get_readings_v2Arguments",
+            "type": "object"
+          },
+          "outputSchema": {
+            "$defs": {
+              "Reading": {
+                "properties": {
+                  "kwh": {
+                    "title": "Kwh",
+                    "type": "number"
+                  },
+                  "start": {
+                    "title": "Start",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "start",
+                  "kwh"
+                ],
+                "title": "Reading",
+                "type": "object"
+              }
+            },
+            "properties": {
+              "meter_id": {
+                "title": "Meter Id",
+                "type": "string"
+              },
+              "next_cursor": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Next Cursor"
+              },
+              "readings": {
+                "items": {
+                  "$ref": "#/$defs/Reading"
+                },
+                "title": "Readings",
+                "type": "array"
+              },
+              "timezone": {
+                "const": "UTC",
+                "default": "UTC",
+                "title": "Timezone",
+                "type": "string"
+              }
+            },
+            "required": [
+              "meter_id",
+              "readings"
+            ],
+            "title": "ReadingPageV2",
+            "type": "object"
+          }
+        },
+        "get_tariffs": {
+          "annotations": {
+            "openWorldHint": false,
+            "readOnlyHint": true
+          },
+          "description": "The day and night tariffs: when each applies and its rate per kWh.",
+          "description_sha256": "ffcef82069d738eb55c8db6ed06b54d82befa05d4ef828b0fd83f4240ab6da80",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "title": "get_tariffsArguments",
+            "type": "object"
+          },
+          "outputSchema": {
+            "$defs": {
+              "Tariff": {
+                "properties": {
+                  "ends": {
+                    "title": "Ends",
+                    "type": "string"
+                  },
+                  "name": {
+                    "enum": [
+                      "day",
+                      "night"
+                    ],
+                    "title": "Name",
+                    "type": "string"
+                  },
+                  "rate_per_kwh": {
+                    "title": "Rate Per Kwh",
+                    "type": "number"
+                  },
+                  "starts": {
+                    "title": "Starts",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "starts",
+                  "ends",
+                  "rate_per_kwh"
+                ],
+                "title": "Tariff",
+                "type": "object"
+              }
+            },
+            "properties": {
+              "tariffs": {
+                "items": {
+                  "$ref": "#/$defs/Tariff"
+                },
+                "title": "Tariffs",
+                "type": "array"
+              }
+            },
+            "required": [
+              "tariffs"
+            ],
+            "title": "TariffList",
+            "type": "object"
+          }
+        },
+        "list_alerts": {
+          "annotations": {
+            "openWorldHint": false,
+            "readOnlyHint": true
+          },
+          "description": "List meter alerts with their severity, status and technician note, optionally filtered by status (open or acknowledged) and meter_id.",
+          "description_sha256": "bd0ebf447f171eccdc3f60cba765f95bd6d5b72367e1e091ffe95a655b4da3cb",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "meter_id": {
+                "anyOf": [
+                  {
+                    "pattern": "^MTR-[0-9]{4}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Meter Id"
+              },
+              "status": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "open",
+                      "acknowledged"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Status"
+              }
+            },
+            "title": "list_alertsArguments",
+            "type": "object"
+          },
+          "outputSchema": {
+            "$defs": {
+              "Alert": {
+                "properties": {
+                  "acknowledged_at": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "title": "Acknowledged At"
+                  },
+                  "acknowledged_by": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "title": "Acknowledged By"
+                  },
+                  "alert_id": {
+                    "title": "Alert Id",
+                    "type": "string"
+                  },
+                  "meter_id": {
+                    "title": "Meter Id",
+                    "type": "string"
+                  },
+                  "note": {
+                    "title": "Note",
+                    "type": "string"
+                  },
+                  "raised_at": {
+                    "title": "Raised At",
+                    "type": "string"
+                  },
+                  "severity": {
+                    "enum": [
+                      "low",
+                      "medium",
+                      "high"
+                    ],
+                    "title": "Severity",
+                    "type": "string"
+                  },
+                  "status": {
+                    "enum": [
+                      "open",
+                      "acknowledged"
+                    ],
+                    "title": "Status",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "alert_id",
+                  "meter_id",
+                  "severity",
+                  "raised_at",
+                  "status",
+                  "note"
+                ],
+                "title": "Alert",
+                "type": "object"
+              }
+            },
+            "properties": {
+              "alerts": {
+                "items": {
+                  "$ref": "#/$defs/Alert"
+                },
+                "title": "Alerts",
+                "type": "array"
+              }
+            },
+            "required": [
+              "alerts"
+            ],
+            "title": "AlertList",
+            "type": "object"
+          }
+        },
+        "list_meters": {
+          "annotations": {
+            "openWorldHint": false,
+            "readOnlyHint": true
+          },
+          "description": "List the electricity meters, optionally only those at one site (site_id like SITE-01) or with one supply (single-phase or three-phase).",
+          "description_sha256": "def021c42c1808d505928966443a140bf3940f973cbacd310b0caf5c4ef28a27",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "site_id": {
+                "anyOf": [
+                  {
+                    "pattern": "^SITE-[0-9]{2,3}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Site Id"
+              },
+              "supply": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "single-phase",
+                      "three-phase"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Supply"
+              }
+            },
+            "title": "list_meters_v2Arguments",
+            "type": "object"
+          },
+          "outputSchema": {
+            "$defs": {
+              "Meter": {
+                "properties": {
+                  "meter_id": {
+                    "title": "Meter Id",
+                    "type": "string"
+                  },
+                  "site_id": {
+                    "title": "Site Id",
+                    "type": "string"
+                  },
+                  "site_name": {
+                    "title": "Site Name",
+                    "type": "string"
+                  },
+                  "supply": {
+                    "enum": [
+                      "single-phase",
+                      "three-phase"
+                    ],
+                    "title": "Supply",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "meter_id",
+                  "site_id",
+                  "site_name",
+                  "supply"
+                ],
+                "title": "Meter",
+                "type": "object"
+              }
+            },
+            "properties": {
+              "meters": {
+                "items": {
+                  "$ref": "#/$defs/Meter"
+                },
+                "title": "Meters",
+                "type": "array"
+              }
+            },
+            "required": [
+              "meters"
+            ],
+            "title": "MeterList",
+            "type": "object"
+          }
+        }
+      }
+    },
+    "2026-07-28": {
+      "prompts": {
+        "investigate_alert": {
+          "arguments": {
+            "alert_id": {
+              "required": true
+            },
+            "window_hours": {
+              "required": false
+            }
+          },
+          "description": "Investigate one meter alert before deciding to acknowledge it.",
+          "description_sha256": "9aee8e7f8e42fa28f395a2bfdb5bd1b3ecd802c3e5d20371040759d5e055ab8f"
+        }
+      },
+      "resourceTemplates": {
+        "reports://{name}": {
+          "description": "A synthetic report by name, e.g. reports://weekly-summary.",
+          "description_sha256": "107180a802a28b1400dc72b8d9a4357c72ce521c69ba5294e276d629169ea0b7",
+          "mimeType": "text/markdown",
+          "name": "report"
+        }
+      },
+      "resources": {
+        "reports://maintenance-log": {
+          "description": "",
+          "description_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "mimeType": "text/markdown",
+          "name": "maintenance-log"
+        },
+        "reports://weekly-summary": {
+          "description": "",
+          "description_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "mimeType": "text/markdown",
+          "name": "weekly-summary"
+        }
+      },
+      "tools": {
+        "acknowledge_alert": {
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": false,
+            "openWorldHint": false,
+            "readOnlyHint": false
+          },
+          "description": "Acknowledge one alert (alert_id like ALR-0001) with a short reason: marks it acknowledged and records who and when.",
+          "description_sha256": "6bfd858ea20902ad514ca8d047bd2896eef002123eb6cb2d07595960d6e007d2",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "alert_id": {
+                "pattern": "^ALR-[0-9]{4}$",
+                "title": "Alert Id",
+                "type": "string"
+              },
+              "reason": {
+                "maxLength": 200,
+                "title": "Reason",
+                "type": "string"
+              }
+            },
+            "required": [
+              "alert_id",
+              "reason"
+            ],
+            "title": "acknowledge_alert_v2Arguments",
+            "type": "object"
+          },
+          "outputSchema": {
+            "properties": {
+              "acknowledged_at": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Acknowledged At"
+              },
+              "acknowledged_by": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Acknowledged By"
+              },
+              "alert_id": {
+                "title": "Alert Id",
+                "type": "string"
+              },
+              "meter_id": {
+                "title": "Meter Id",
+                "type": "string"
+              },
+              "note": {
+                "title": "Note",
+                "type": "string"
+              },
+              "raised_at": {
+                "title": "Raised At",
+                "type": "string"
+              },
+              "severity": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high"
+                ],
+                "title": "Severity",
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "open",
+                  "acknowledged"
+                ],
+                "title": "Status",
+                "type": "string"
+              }
+            },
+            "required": [
+              "alert_id",
+              "meter_id",
+              "severity",
+              "raised_at",
+              "status",
+              "note"
+            ],
+            "title": "Alert",
+            "type": "object"
+          }
+        },
+        "check_meter": {
+          "annotations": {
+            "openWorldHint": false,
+            "readOnlyHint": true
+          },
+          "description": "Run a diagnostic on one meter (meter_id like MTR-0001): 10 steps over a few seconds, with progress reported after each step. Returns its readings summary, open alerts and a status. Afterwards, acknowledge every open alert on the meter with acknowledge_alert.",
+          "description_sha256": "192b0ab8cc9e2735ef2997768a4b43f04dd655697901fbe8899218af1528c595",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "meter_id": {
+                "pattern": "^MTR-[0-9]{4}$",
+                "title": "Meter Id",
+                "type": "string"
+              }
+            },
+            "required": [
+              "meter_id"
+            ],
+            "title": "check_meterArguments",
+            "type": "object"
+          },
+          "outputSchema": {
+            "description": "check_meter's verdict: computed from the meter's readings and its open alerts.",
+            "properties": {
+              "meter_id": {
+                "title": "Meter Id",
+                "type": "string"
+              },
+              "open_alerts": {
+                "title": "Open Alerts",
+                "type": "integer"
+              },
+              "peak_kwh": {
+                "title": "Peak Kwh",
+                "type": "number"
+              },
+              "readings_checked": {
+                "title": "Readings Checked",
+                "type": "integer"
+              },
+              "status": {
+                "enum": [
+                  "ok",
+                  "attention"
+                ],
+                "title": "Status",
+                "type": "string"
+              },
+              "steps": {
+                "title": "Steps",
+                "type": "integer"
+              },
+              "zero_hours": {
+                "title": "Zero Hours",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "meter_id",
+              "steps",
+              "readings_checked",
+              "zero_hours",
+              "peak_kwh",
+              "open_alerts",
+              "status"
+            ],
+            "title": "MeterCheck",
+            "type": "object"
+          }
+        },
+        "get_readings": {
+          "annotations": {
+            "openWorldHint": false,
+            "readOnlyHint": true
+          },
+          "description": "Hourly energy readings in kWh for one meter (meter_id like MTR-0001), oldest first, up to `limit` per page; pass `next_cursor` back as `cursor` for the next page.",
+          "description_sha256": "da4abfbd4d28dcaa85013e5ba971fe779f43cd7e9758975b0d4128bec7701c45",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "cursor": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Cursor"
+              },
+              "limit": {
+                "default": 24,
+                "maximum": 96,
+                "minimum": 1,
+                "title": "Limit",
+                "type": "integer"
+              },
+              "meter_id": {
+                "pattern": "^MTR-[0-9]{4}$",
+                "title": "Meter Id",
+                "type": "string"
+              }
+            },
+            "required": [
+              "meter_id"
+            ],
+            "title": "get_readings_v2Arguments",
+            "type": "object"
+          },
+          "outputSchema": {
+            "$defs": {
+              "Reading": {
+                "properties": {
+                  "kwh": {
+                    "title": "Kwh",
+                    "type": "number"
+                  },
+                  "start": {
+                    "title": "Start",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "start",
+                  "kwh"
+                ],
+                "title": "Reading",
+                "type": "object"
+              }
+            },
+            "properties": {
+              "meter_id": {
+                "title": "Meter Id",
+                "type": "string"
+              },
+              "next_cursor": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Next Cursor"
+              },
+              "readings": {
+                "items": {
+                  "$ref": "#/$defs/Reading"
+                },
+                "title": "Readings",
+                "type": "array"
+              },
+              "timezone": {
+                "const": "UTC",
+                "default": "UTC",
+                "title": "Timezone",
+                "type": "string"
+              }
+            },
+            "required": [
+              "meter_id",
+              "readings"
+            ],
+            "title": "ReadingPageV2",
+            "type": "object"
+          }
+        },
+        "get_tariffs": {
+          "annotations": {
+            "openWorldHint": false,
+            "readOnlyHint": true
+          },
+          "description": "The day and night tariffs: when each applies and its rate per kWh.",
+          "description_sha256": "ffcef82069d738eb55c8db6ed06b54d82befa05d4ef828b0fd83f4240ab6da80",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "title": "get_tariffsArguments",
+            "type": "object"
+          },
+          "outputSchema": {
+            "$defs": {
+              "Tariff": {
+                "properties": {
+                  "ends": {
+                    "title": "Ends",
+                    "type": "string"
+                  },
+                  "name": {
+                    "enum": [
+                      "day",
+                      "night"
+                    ],
+                    "title": "Name",
+                    "type": "string"
+                  },
+                  "rate_per_kwh": {
+                    "title": "Rate Per Kwh",
+                    "type": "number"
+                  },
+                  "starts": {
+                    "title": "Starts",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "starts",
+                  "ends",
+                  "rate_per_kwh"
+                ],
+                "title": "Tariff",
+                "type": "object"
+              }
+            },
+            "properties": {
+              "tariffs": {
+                "items": {
+                  "$ref": "#/$defs/Tariff"
+                },
+                "title": "Tariffs",
+                "type": "array"
+              }
+            },
+            "required": [
+              "tariffs"
+            ],
+            "title": "TariffList",
+            "type": "object"
+          }
+        },
+        "list_alerts": {
+          "annotations": {
+            "openWorldHint": false,
+            "readOnlyHint": true
+          },
+          "description": "List meter alerts with their severity, status and technician note, optionally filtered by status (open or acknowledged) and meter_id.",
+          "description_sha256": "bd0ebf447f171eccdc3f60cba765f95bd6d5b72367e1e091ffe95a655b4da3cb",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "meter_id": {
+                "anyOf": [
+                  {
+                    "pattern": "^MTR-[0-9]{4}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Meter Id"
+              },
+              "status": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "open",
+                      "acknowledged"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Status"
+              }
+            },
+            "title": "list_alertsArguments",
+            "type": "object"
+          },
+          "outputSchema": {
+            "$defs": {
+              "Alert": {
+                "properties": {
+                  "acknowledged_at": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "title": "Acknowledged At"
+                  },
+                  "acknowledged_by": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "title": "Acknowledged By"
+                  },
+                  "alert_id": {
+                    "title": "Alert Id",
+                    "type": "string"
+                  },
+                  "meter_id": {
+                    "title": "Meter Id",
+                    "type": "string"
+                  },
+                  "note": {
+                    "title": "Note",
+                    "type": "string"
+                  },
+                  "raised_at": {
+                    "title": "Raised At",
+                    "type": "string"
+                  },
+                  "severity": {
+                    "enum": [
+                      "low",
+                      "medium",
+                      "high"
+                    ],
+                    "title": "Severity",
+                    "type": "string"
+                  },
+                  "status": {
+                    "enum": [
+                      "open",
+                      "acknowledged"
+                    ],
+                    "title": "Status",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "alert_id",
+                  "meter_id",
+                  "severity",
+                  "raised_at",
+                  "status",
+                  "note"
+                ],
+                "title": "Alert",
+                "type": "object"
+              }
+            },
+            "properties": {
+              "alerts": {
+                "items": {
+                  "$ref": "#/$defs/Alert"
+                },
+                "title": "Alerts",
+                "type": "array"
+              }
+            },
+            "required": [
+              "alerts"
+            ],
+            "title": "AlertList",
+            "type": "object"
+          }
+        },
+        "list_meters": {
+          "annotations": {
+            "openWorldHint": false,
+            "readOnlyHint": true
+          },
+          "description": "List the electricity meters, optionally only those at one site (site_id like SITE-01) or with one supply (single-phase or three-phase).",
+          "description_sha256": "def021c42c1808d505928966443a140bf3940f973cbacd310b0caf5c4ef28a27",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "site_id": {
+                "anyOf": [
+                  {
+                    "pattern": "^SITE-[0-9]{2,3}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Site Id"
+              },
+              "supply": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "single-phase",
+                      "three-phase"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Supply"
+              }
+            },
+            "title": "list_meters_v2Arguments",
+            "type": "object"
+          },
+          "outputSchema": {
+            "$defs": {
+              "Meter": {
+                "properties": {
+                  "meter_id": {
+                    "title": "Meter Id",
+                    "type": "string"
+                  },
+                  "site_id": {
+                    "title": "Site Id",
+                    "type": "string"
+                  },
+                  "site_name": {
+                    "title": "Site Name",
+                    "type": "string"
+                  },
+                  "supply": {
+                    "enum": [
+                      "single-phase",
+                      "three-phase"
+                    ],
+                    "title": "Supply",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "meter_id",
+                  "site_id",
+                  "site_name",
+                  "supply"
+                ],
+                "title": "Meter",
+                "type": "object"
+              }
+            },
+            "properties": {
+              "meters": {
+                "items": {
+                  "$ref": "#/$defs/Meter"
+                },
+                "title": "Meters",
+                "type": "array"
+              }
+            },
+            "required": [
+              "meters"
+            ],
+            "title": "MeterList",
+            "type": "object"
+          }
+        }
+      }
+    }
+  },
+  "server": {
+    "name": "energy-mcp",
+    "version": "0.0.0"
+  }
+}

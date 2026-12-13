@@ -1,6 +1,6 @@
 """PROTO-12: mcpqa runs against a server we didn't write, the official `server-everything`
 (pinned in `interop/package.json`), and each check ends exactly as recorded. CONT-05: its
-contract checks all pass there.
+contract checks all pass there. CONT-06: its surface snapshot is stable and differs by revision.
 
 `interop/server-everything.expected.json` holds the outcome of every check on each revision.
 A failure must name the finding that explains it (`docs/findings.md`); a skip is "not
@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -66,6 +68,25 @@ def test_server_everything_keeps_its_tool_contracts(tmp_path: Path) -> None:
                        suite="contracts")
     assert report.failed == set() and report.skipped == {}, report.output[-4000:]
     assert len(report.outcomes) == 6, report.outcomes
+
+
+@pytest.mark.req("CONT-06")
+def test_server_everything_surface_differs_by_revision(tmp_path: Path) -> None:
+    """CONT-D7: why a snapshot is taken per revision. server-everything 2.4.1 lists 9 tools only on
+    2026-07-28 (sampling, elicitation, roots, ...) and 2 only on 2025-11-25; its snapshot is stable."""
+    node = node_or_skip()
+    target = "stdio:" + json.dumps([node, str(SERVER / "dist" / "index.js"), "stdio"])
+    texts = []
+    for name in ("a.json", "b.json"):
+        done = subprocess.run([sys.executable, "-m", "mcpqa", "snapshot", "--target", target, "-o", str(tmp_path / name)],
+                              cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", timeout=120)
+        assert done.returncode == 0, done.stderr
+        texts.append((tmp_path / name).read_text(encoding="utf-8"))
+    assert texts[0] == texts[1]
+    revisions = json.loads(texts[0])["revisions"]
+    modern, legacy = (set(revisions[r]["tools"]) for r in ("2026-07-28", "2025-11-25"))
+    assert (len(modern - legacy), len(legacy - modern)) == (9, 2)
+    assert "get-roots-list" in modern - legacy and "toggle-simulated-logging" in legacy - modern
 
 
 def test_ci_runs_this_with_node_and_no_skipping() -> None:

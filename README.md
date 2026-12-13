@@ -79,6 +79,21 @@ A second suite tests every tool against its own published schemas (Windows Power
 - **Budget:** `--contract-examples N` generated calls per tool and revision (default 50). Runs are deterministic, and a failure is shrunk to the smallest input that still fails.
 - `energy_mcp`'s `check_meter` takes 5 s per successful call by default; the hidden `--check-step-seconds 0` above makes it instant. The broken copies are in `tests/test_contracts.py`.
 
+### Surface snapshot and diff
+
+`mcpqa snapshot` records everything a client sees before calling anything (tools with their schemas, description hashes and annotations, resources, templates, prompts), per protocol revision. `mcpqa diff` says which changes between two snapshots are **breaking**, **need review** or are **compatible**, by the rules in [`docs/compatibility.md`](docs/compatibility.md). Try it on `energy_mcp`'s committed surfaces (Windows PowerShell, in the repo folder):
+
+```powershell
+.\.venv\Scripts\python -m mcpqa diff docs\surface\energy_mcp.json docs\surface\energy_mcp-v2.json
+.\.venv\Scripts\python -m mcpqa snapshot -o v2.json --% --target "stdio:[\"C:\\path\\to\\python.exe\", \"-m\", \"energy_mcp\", \"--surface\", \"v2\"]"
+```
+
+- **Inputs and outputs are judged in opposite directions:** lowering an input's `maximum` is breaking (old clients may send more), removing an output field is breaking (old clients read it), adding an output field is compatible.
+- **Descriptions always need review:** they are what the model reads, so a changed description can change an agent's behaviour without any schema change.
+- **What the rules can't decide** (a changed `pattern`, an `anyOf`, an unknown keyword) needs review, never "compatible".
+- `diff` exits 1 on a breaking change (`--fail-on needs-review` to be strict) and 2 on a usage error, so it can gate CI.
+- `--surface v2` serves a changed `energy_mcp` with 14 planted changes; `tests/test_surface_diff.py` requires the diff to report exactly those. `docs/surface/energy_mcp.json` must equal the live server, so any surface change shows up in review.
+
 
 ## Try it with Claude (no API key)
 
