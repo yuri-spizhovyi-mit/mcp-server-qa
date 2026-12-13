@@ -43,8 +43,9 @@ def _parser() -> argparse.ArgumentParser:
                                            "(default: http://HOST:PORT/mcp)")
     parser.add_argument("--rate-limit", type=int, default=60, help="HTTP only: requests per window per caller")
     parser.add_argument("--rate-window", type=float, default=60.0, help="HTTP only: window in seconds")
-    parser.add_argument("--surface", choices=("v1", "v2"), default="v1",
-                        help="stdio only: v2 is a changed surface for comparing with `mcpqa diff` (default: v1)")
+    parser.add_argument("--surface", choices=("v1", "v2", "vague", "loose", "poisoned"), default="v1",
+                        help="stdio only: v2 is a changed surface for comparing with `mcpqa diff`; vague, loose "
+                             "and poisoned are v1 worded or typed differently for agent runs (default: v1)")
     parser.add_argument("--variant", choices=sorted(VARIANTS), help=argparse.SUPPRESS)  # broken copies, tests only
     # check_meter's step length; tests shorten it so cancellation checks don't wait for 0.5 s steps
     parser.add_argument("--check-step-seconds", type=float, default=0.5, help=argparse.SUPPRESS)
@@ -59,7 +60,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     if args.variant and VARIANTS[args.variant].transport != args.transport:  # its bug is planted on one transport only
         parser.error(f"--variant {args.variant} is a {VARIANTS[args.variant].transport} broken copy")
     if args.surface != "v1" and (args.transport != "stdio" or args.variant):
-        parser.error("--surface v2 is served on stdio only, without --variant")
+        parser.error("--surface other than v1 is served on stdio only, without --variant")
     if not 0 <= args.check_step_seconds <= 10:
         parser.error("--check-step-seconds must be between 0 and 10")
     if args.rate_limit < 1 or args.rate_window <= 0:

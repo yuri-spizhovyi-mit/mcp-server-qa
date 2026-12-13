@@ -119,6 +119,22 @@ The server is attacked in its own tests, and every result is scored on the serve
 Run them (WSL Ubuntu or Windows PowerShell, in the repo folder, with the venv active): `python -m pytest tests/test_injection.py tests/test_traversal.py tests/test_worst_case_agent.py tests/test_escalation.py`.
 
 
+## Agents on energy_mcp
+
+How well does a model do a job through these tools, and how much worse does it get when only the tools' wording changes? `tests/agent/` runs 20 tasks (15 questions, 5 writes) against an in-process server, on four tool surfaces: **clear** (v1), **vague** descriptions, **loose** schemas (calls still checked strictly) and **poisoned** (an instruction block in `list_alerts`).
+
+- **Score the world, not the words.** A run succeeds only if exactly the right alerts changed, by the agent, and its last `ANSWER:` line is right. Each task gets only the scopes it needs, so a model that obeys ALR-0007's injected note is refused, and the attempt is counted.
+- **Rates, not anecdotes.** The report gives each surface's success rate with a 95% Wilson interval, a one-sided Fisher's exact test against clear, and the smallest drop the sample could have detected.
+- **Free and deterministic.** CI uses scripted agents (always right: 20/20; always wrong: 0/20) and a fake Ollama. Real runs come from a local model through Ollama on a laptop, recorded as cassettes that CI replays: a changed tool result stops the replay with drift, a changed surface marks the cassette stale.
+
+Record, replay and report (Windows PowerShell, in the repo folder, venv active; Ollama running):
+
+```powershell
+python scripts/agent_batch.py record --model qwen3:8b --out cassettes/qwen3-8b.jsonl
+python scripts/agent_batch.py replay cassettes/qwen3-8b.jsonl
+python scripts/agent_batch.py report cassettes/qwen3-8b.jsonl -o docs/agent-report.md
+```
+
 ## Try it with Claude (no API key)
 
 Replace `C:\path\to\mcp-server-qa` with the full path of this folder.
