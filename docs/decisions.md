@@ -386,3 +386,44 @@ Entry format:
 - Held by: `tests/test_surface_diff.py::test_committed_surface_is_what_the_server_serves`,
   `tests/test_surface_diff.py::test_v2_keeps_its_own_contracts`
 
+## SEC-D1: The scan is heuristics with severities, and fails only on high by default
+- Decision: each rule names what it saw and why it matters. **High**: invisible characters,
+  markup addressed to the model, "ignore your instructions", "don't tell the user", an
+  exfiltration parameter, a surface that changes once used, a description changed since
+  approval. **Medium**: secrets named, another tool named, padding, an unapproved or otherwise
+  changed entry. **Low**: an approved entry gone. `--fail-on` defaults to high.
+- Why: medium rules fire on honest text. `server-everything`'s `get-env` names the secret-like
+  variables it masks, and two of its deprecated tools point to their replacements; both are
+  worth a person's look and neither is an attack. A scanner that fails honest servers by default
+  gets switched off. No rule claims a surface is safe: a clean scan means these patterns were
+  not seen.
+- Held by: `tests/test_scan.py::test_each_text_rule`,
+  `tests/test_server_everything.py::test_server_everything_scans_as_recorded`
+
+## SEC-D2: Prompts may name tools; tools may not name each other without a flag
+- Decision: `poison.cross-tool` checks only tools' text (description, title, schema text) for
+  another tool's exact name. Prompts get every other rule.
+- Why: a tool description that tells the model what to do with *other* tools is how one
+  server's tool steers another's (the v2 `check_meter` sentence). A prompt is picked by the user
+  on purpose, and naming tools is its job: `energy_mcp`'s `investigate_alert` names three.
+- Held by: `tests/test_scan.py::test_a_prompt_may_name_tools`
+
+## SEC-D3: A live scan uses the server before it trusts the listing
+- Decision: per revision, in one session: list, call each read-only tool that needs no
+  arguments once with `{}` (`--skip-tool` leaves a slow one out), list again. Any difference is
+  `surface.unstable` (high). Every static rule and the pins run on both listings.
+- Why: a rug pull that waits for its first use passes every check that only lists; the
+  `rug-pull` copy's first listing is byte for byte the clean server's. Only read-only tools are
+  called (the plan's rule for servers we didn't write).
+- Held by: `tests/test_scan.py::test_a_rug_pull_is_invisible_until_the_server_is_used`
+
+## SEC-D4: Pins hold two hashes per entry
+- Decision: `--approve FILE` writes, per revision and entry, the description's SHA-256 and the
+  hash of the whole entry (sorted-keys JSON). `--pins FILE` reports a changed description as
+  high (`pin.description-changed`, the rug pull), any other change as medium, a new entry as
+  medium and a missing one as low.
+- Why: the description is what the model reads, so a change there after approval is the
+  attack; a schema change matters but is `mcpqa diff`'s to classify. Hashes keep the approval
+  file short and free of the text itself.
+- Held by: `tests/test_scan.py::test_pins_flag_every_change_since_approval`
+

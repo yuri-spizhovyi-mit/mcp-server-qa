@@ -283,3 +283,20 @@ Entry format:
 - Status: fixed. The oracle test now compares the oracle with what `schema_changes` returns, and
   the same planted bug fails both tests. A check is only worth what it compares against.
 
+## F-27: The scan's rule table had no honest near-misses (a harness bug)
+- Found by: planting a broader `poison.conceal` pattern (adding "only") before pushing, M5a.
+- Evidence: all 34 scan tests still passed. Every case in the table either should fire or was
+  far from every rule, so a rule that starts firing on honest text went unnoticed.
+- Status: fixed. The table now has honest sentences close to each rule ("Only show the user
+  open alerts by default."), and the same broadened pattern fails it. A heuristic needs tests
+  for what it must not flag as much as for what it must.
+
+## F-28: Invisible characters entered this repo's own test file unseen
+- Found by: escaping the test strings for the invisible-character rule, M5a.
+- Evidence: `tests/test_scan.py` held a real U+200B (zero-width space) and U+202E (right-to-left
+  override) where `\u200b` and `\u202e` were meant: the editing tool turned the escapes into the
+  characters. The file looked identical either way; only a byte-level check showed it.
+- Status: fixed, and `test_this_repo_has_no_invisible_characters` now scans every source, doc and
+  data file in the repo with the same rule `mcpqa scan` uses. This is the attack in miniature:
+  text a reviewer reads and text a machine reads can differ.
+

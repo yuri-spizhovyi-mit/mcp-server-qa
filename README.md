@@ -94,6 +94,17 @@ A second suite tests every tool against its own published schemas (Windows Power
 - `diff` exits 1 on a breaking change (`--fail-on needs-review` to be strict) and 2 on a usage error, so it can gate CI.
 - `--surface v2` serves a changed `energy_mcp` with 14 planted changes; `tests/test_surface_diff.py` requires the diff to report exactly those. `docs/surface/energy_mcp.json` must equal the live server, so any surface change shows up in review.
 
+### Scan for tool poisoning and rug pulls
+
+`mcpqa scan` looks for text that could steer an agent against its user: hidden instructions, invisible Unicode (tag characters are decoded), "don't tell the user", a tool's description naming another tool, parameters that ask for the conversation, padding that hides text. On a live server it also **uses** the server (each read-only tool that needs no arguments, once) and lists it again, because a rug pull waits for its first use. Pins catch the slower kind: approve once, then flag every changed description (Windows PowerShell, in the repo folder):
+
+```powershell
+.\.venv\Scripts\python -m mcpqa scan --snapshot docs\surface\energy_mcp.json --approve pins.json
+.\.venv\Scripts\python -m mcpqa scan --snapshot docs\surface\energy_mcp-v2.json --pins pins.json
+```
+
+Findings are high, medium or low; `scan` exits 1 on high (`--fail-on medium` to be strict). Each rule has a broken copy of `energy_mcp` it must catch (`tests/test_scan.py`); the clean server scans with no finding, and `server-everything` with 4 medium ones, each honest text worth a look.
+
 
 ## Try it with Claude (no API key)
 
