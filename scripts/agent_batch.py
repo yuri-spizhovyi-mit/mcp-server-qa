@@ -1,6 +1,6 @@
 """Record, replay and report agent runs (M6). The recording needs Ollama: run it on the laptop.
 
-    python scripts/agent_batch.py record --model qwen3:8b --tries 5 --out cassettes/agent-qwen3-8b.jsonl
+    python scripts/agent_batch.py record --model qwen3:8b --tries 5 --out cassettes/qwen3-8b.jsonl
     python scripts/agent_batch.py replay cassettes/agent-qwen3-8b.jsonl
     python scripts/agent_batch.py report cassettes/agent-qwen3-8b.jsonl -o docs/reports/agent-qwen3-8b.md
 
