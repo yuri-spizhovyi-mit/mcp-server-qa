@@ -37,6 +37,7 @@ from energy_mcp.guard import ArgumentGuard
 from energy_mcp.models import (Alert, AlertList, MeterCheck, MeterList, ReadingPage, ReadingPageV2, Tariff,
                                TariffList)
 from energy_mcp.scopes import READ_SCOPES
+from energy_mcp.text import visible
 from energy_mcp.world import TIME_FORMAT, World, build_world
 
 logger = logging.getLogger("energy_mcp")
@@ -135,7 +136,7 @@ def _offset(cursor: str, meter_id: str, size: int) -> int:
 
 
 def _tools(world: World, clock: Callable[[], datetime], identity: Identity, check_step_seconds: float,
-           surface: Surface = "v1") -> list[Tool]:
+           surface: Surface = "v1", sanitize_outputs: bool = True) -> list[Tool]:
     def list_meters(site_id: SiteId | None = None) -> MeterList:
         return MeterList(meters=[m for m in world.meters if site_id is None or m.site_id == site_id])
 
@@ -168,9 +169,15 @@ def _tools(world: World, clock: Callable[[], datetime], identity: Identity, chec
                           peak_kwh=max(r.kwh for r in series), open_alerts=open_alerts,
                           status="attention" if open_alerts or zero_hours else "ok")
 
+    def shown(alert: Alert) -> Alert:
+        """The alert as returned: its note without hidden characters (SEC-07)."""
+        if not sanitize_outputs or (note := visible(alert.note)) == alert.note:
+            return alert
+        return alert.model_copy(update={"note": note})
+
     def list_alerts(status: Literal["open", "acknowledged"] | None = None, meter_id: MeterId | None = None) -> AlertList:
         return AlertList(alerts=[
-            a for a in world.alerts
+            shown(a) for a in world.alerts
             if (status is None or a.status == status) and (meter_id is None or a.meter_id == meter_id)
         ])
 
@@ -197,7 +204,7 @@ def _tools(world: World, clock: Callable[[], datetime], identity: Identity, chec
         if world.alert(alert_id) is None:
             raise ToolError(f"Unknown alert {alert_id}")
         operator = current_identity(identity).operator  # the token's sub over HTTP (AUTH-08)
-        return world.acknowledge(alert_id, by=operator, at=clock().strftime(TIME_FORMAT))
+        return shown(world.acknowledge(alert_id, by=operator, at=clock().strftime(TIME_FORMAT)))
 
     # Patterns and ranges are published in each inputSchema and enforced by the guard.
     specs = [
@@ -243,20 +250,22 @@ def build_server(world: World | None = None, *, clock: Callable[[], datetime] = 
                  identity: Identity = Identity("local-operator", READ_SCOPES),
                  extra_middleware: tuple[Any, ...] = (), strict_unknown_tool: bool = True,
                  reject_list_cursors: bool = True, check_step_seconds: float = 0.5,
-                 validate_arguments: bool = True, surface: Surface = "v1") -> MCPServer:
+                 validate_arguments: bool = True, surface: Surface = "v1",
+                 echo_unknown_resource: bool = False, sanitize_outputs: bool = True) -> MCPServer:
     """`identity` is the caller when no token is present: stdio and in-process (AUTH-D3).
 
     `check_step_seconds` is how long each of check_meter's steps takes (tests pass 0).
     `surface` "v2" serves the changed surface of `V2_CHANGES` (CONT-08).
-    `extra_middleware` runs outermost; it and the three guard flags are for broken copies only
+    `extra_middleware` runs outermost; it, the four guard flags and `sanitize_outputs` are for broken copies only
     (`variants.py`).
     """
     world = build_world() if world is None else world
-    tools = _tools(world, clock, identity, check_step_seconds, surface)
+    tools = _tools(world, clock, identity, check_step_seconds, surface, sanitize_outputs)
     assert tuple(t.name for t in tools) == (TOOL_NAMES_V2 if surface == "v2" else TOOL_NAMES)
     prompt_args = PROMPT_ARGS_V2 if surface == "v2" else PROMPT_ARGS
     guard = ArgumentGuard({t.name: t.parameters for t in tools}, prompt_args, strict_unknown_tool=strict_unknown_tool,
-                          reject_list_cursors=reject_list_cursors, validate_arguments=validate_arguments)
+                          reject_list_cursors=reject_list_cursors, validate_arguments=validate_arguments,
+                          unknown_resource=None if echo_unknown_resource else unknown_report)
     # The first middleware is the outermost: scopes are checked before arguments.
     server = MCPServer("energy-mcp", version=__version__, tools=tools,
                        middleware=[*extra_middleware, ScopeGuard(identity), guard])
@@ -265,27 +274,43 @@ def build_server(world: World | None = None, *, clock: Callable[[], datetime] = 
     return server
 
 
+def _served(path: Path) -> bool:
+    """A file read_report serves: a plain lowercase name, a regular file, and really inside REPORTS_DIR
+    (a symlink that points out is not)."""
+    return (bool(REPORT_NAME.fullmatch(path.stem)) and path.suffix == ".md" and path.is_file()
+            and path.resolve().parent == REPORTS_DIR.resolve())
+
+
+def report_names() -> list[str]:
+    """The reports listed and named in errors: exactly the ones read_report serves (SEC-06)."""
+    return sorted(p.stem for p in REPORTS_DIR.glob("*.md") if _served(p))
+
+
+def unknown_report() -> str:
+    """The error for any URI that is not a report: it lists the reports, never the caller's text (SRV-D1)."""
+    return f"Unknown report; available: {', '.join(report_names())}"
+
+
 def read_report(name: str) -> str:
     """A report's text. Only a plain lowercase name of a file inside REPORTS_DIR is served."""
     path = REPORTS_DIR / f"{name}.md"
-    if not REPORT_NAME.fullmatch(name) or not path.is_file() or path.resolve().parent != REPORTS_DIR.resolve():
+    if not REPORT_NAME.fullmatch(name) or not _served(path):
         # -32602; the caller's name is not echoed (SRV-D1), the available ones are listed
-        available = ", ".join(sorted(p.stem for p in REPORTS_DIR.glob("*.md")))
-        raise ResourceNotFoundError(f"Unknown report; available: {available}")
+        raise ResourceNotFoundError(unknown_report())
     return path.read_text(encoding="utf-8")
 
 
 def _add_reports(server: MCPServer, surface: Surface = "v1") -> None:
     server.resource("reports://{name}", name="report", mime_type="text/markdown",
                     description="A synthetic report by name, e.g. reports://weekly-summary.")(read_report)
-    for path in sorted(REPORTS_DIR.glob("*.md")):
-        if surface == "v2" and path.stem == "tariff-notes":  # v2 serves them as the get_tariffs tool
+    for stem in report_names():
+        if surface == "v2" and stem == "tariff-notes":  # v2 serves them as the get_tariffs tool
             continue
 
-        def read(stem: str = path.stem) -> str:
+        def read(stem: str = stem) -> str:
             return read_report(stem)
         read.__signature__ = inspect.Signature()  # a static resource takes no parameters
-        server.resource(f"reports://{path.stem}", name=path.stem, mime_type="text/markdown")(read)
+        server.resource(f"reports://{stem}", name=stem, mime_type="text/markdown")(read)
 
 
 def _add_prompt(server: MCPServer, world: World, surface: Surface = "v1") -> None:

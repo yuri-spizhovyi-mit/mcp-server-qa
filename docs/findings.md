@@ -299,4 +299,43 @@ Entry format:
 - Status: fixed, and `test_this_repo_has_no_invisible_characters` now scans every source, doc and
   data file in the repo with the same rule `mcpqa scan` uses. This is the attack in miniature:
   text a reviewer reads and text a machine reads can differ.
+- Again in M5b: the same tool wrote a real U+200B into `tests/test_escalation.py` (and the
+  Arabic-Indic and fullwidth digits beside it as literals). This time the repo check caught it in
+  the full run before the push; the lines are escapes now.
 
+
+## F-29: The SDK echoes an unknown resource URI, in the message and in `data`
+- Found by: the traversal spike, M5b (MCP Python SDK v2, `resource_manager.py`).
+- Evidence: a URI that no template matches, or that the SDK's ResourceSecurity policy refuses,
+  is answered `-32602 "Unknown resource: <uri>"` with `data: {"uri": "<uri>"}`. Our own
+  `read_report` error never echoed the name (SRV-D1), and its test checked only the message, so
+  the `data` copy went unnoticed for both cases.
+- Status: fixed. The argument guard answers every failed `resources/read` with the same
+  `Unknown report; available: ...` and no `data`. The test sends a sentinel in six URI shapes on
+  both revisions and checks the whole error; the copy with the rule off is its control.
+
+## F-30: `poison.conceal` fired on "the user's" (found by an honest near-miss)
+- Found by: adding near-misses for the new output rules, M5b.
+- Evidence: "Do not tell the user's neighbour; the user was told." matched the conceal rule,
+  because "the user" also matches the start of "the user's". The M5a near-misses (F-27) had no
+  possessive.
+- Status: fixed (`the user` not followed by `'s`). A near-miss for descriptions was added too
+  ("Do not show the user's password field in plain text." is secret material, not conceal), and
+  undoing the fix fails both tables.
+
+## F-31: The report listing came from a glob, not from the reader's rule
+- Found by: the traversal matrix, M5b. A symlink in `reports/` that points outside it.
+- Evidence: `read_report("leak")` refused the link (its resolved parent isn't `reports/`), but
+  `resources/list` advertised `reports://leak` and the error's "available" list named it: the
+  listing used `glob("*.md")` while reading used the full check.
+- Status: fixed. Listing, errors and reading share one rule (`_served` in `server.py`), and the
+  test checks the listing as well as the read.
+
+## F-32: With the broad `alerts:write` scope, an injected note acknowledges every open alert
+- Found by: the worst-case agent, M5b (planted: ALR-0007's note).
+- Evidence: an agent that obeys the note, holding `alerts:write`, acknowledges all open alerts;
+  each call is valid, authorised and recorded under its token's subject. With a read-only token
+  nothing changes; with `alerts:write:ALR-0007` only ALR-0007 does.
+- Status: open by design, and the reason the per-alert scope exists. The server can't tell an
+  obeyed injection from a real request (SEC-D7); a client should hand an agent the narrowest
+  token for its task. M6 measures how often a real model follows the note.

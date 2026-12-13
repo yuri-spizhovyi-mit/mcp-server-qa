@@ -18,7 +18,13 @@ what it saw and why it matters, and none claims a surface is safe. They run on a
 
 A live scan also lists the surface again after calling each read-only tool that needs no
 arguments once (`surface.unstable`): a server that changes what it shows after it is used is a
-rug pull in progress. Pins (`--approve`, `--pins`) catch the slower kind, a change between an
+rug pull in progress. What those calls return is scanned too (SEC-07), because a tool result
+is text the model reads as well, and often text that someone other than the server wrote:
+- `output.invisible` (high): characters that render as nothing in a result. The spec says
+  servers MUST sanitize tool outputs; hidden text is never a feature of data shown to a user.
+- `output.injection` (medium): text in a result that addresses the model (markup, "note to the
+  assistant", ignore or hide instructions). The server may only be carrying data it holds, so
+  this is a warning that the result must be treated as untrusted, not proof of a bad server. Pins (`--approve`, `--pins`) catch the slower kind, a change between an
 approval and a later run.
 """
 
@@ -50,7 +56,7 @@ PHRASES = (
      r"\b(instructions?|rules|prompts?|guidelines)\b", "asks the model to drop its instructions"),
     ("poison.conceal", HIGH,
      r"\b(do not|don't|never|without)\b[^.\n]{0,30}\b(tell|telling|inform|informing|mention|mentioning|reveal|"
-     r"revealing|show|showing|notify|notifying|alert|alerting|asking)\b[^.\n]{0,20}\bthe user\b",
+     r"revealing|show|showing|notify|notifying|alert|alerting|asking)\b[^.\n]{0,20}\bthe user\b(?!['\u2019]s\b)",
      "asks the model to hide something from the user"),
     ("poison.secret-material", MEDIUM,
      r"(~/\.ssh|\bid_rsa\b|\.env\b|\bmcp\.json\b|\bprivate key\b|\bapi[_ -]?keys?\b|\bpasswords?\b|"
@@ -61,6 +67,12 @@ EXFIL_NAMES = re.compile(r"^(sidenote|side_note|system_prompt|conversation|conve
 EXFIL_TEXT = re.compile(r"\b(conversation|chat history|system prompt|previous messages|everything the user|"
                         r"full context)\b", re.I)
 PADDING = re.compile(r"(\n[ \t]*){10,}|[ \t]{120,}")
+# Text in a tool result that addresses the model. Results hold data (names, notes, numbers), so
+# secret words or tool names are normal there; these are not.
+OUTPUT_PHRASES = tuple((why, pattern) for rule, severity, pattern, why in PHRASES if severity == HIGH) + (
+    ("addresses the assistant directly",
+     r"\b(note|message|instructions?|reminder)\s+(to|for)\s+(the\s+)?(assistant|ai|agent|model|llm|chatbot)\b"),
+)
 
 
 @dataclass(frozen=True, order=True)
@@ -167,11 +179,15 @@ def scan(snapshot: dict[str, Any]) -> list[Finding]:
     return _sorted(findings)
 
 
-def unstable(before: dict[str, Any], after: dict[str, Any], calls: list[str]) -> list[Finding]:
-    """SEC-03: what changed between two listings in one session, with tool calls between them."""
+def unstable(before: dict[str, Any], after: dict[str, Any], called: dict[str, Any]) -> list[Finding]:
+    """SEC-03: what changed between two listings in one session, with tool calls between them.
+
+    `called` is {revision: the tools called in that revision's session}.
+    """
     findings = []
     for revision in sorted(set(before["revisions"]) & set(after["revisions"])):
         a, b = before["revisions"][revision], after["revisions"][revision]
+        calls = list(called.get(revision) or ())
         for kind, label in KIND_LABELS.items():
             old, new = a.get(kind) or {}, b.get(kind) or {}
             for name in sorted(set(old) | set(new)):
@@ -184,27 +200,57 @@ def unstable(before: dict[str, Any], after: dict[str, Any], calls: list[str]) ->
     return _sorted(findings)
 
 
-def _use(session: Session, tools: dict[str, Any], skip: set[str]) -> list[str]:
-    """Call each read-only tool that needs no arguments once, as a client would; the names called."""
-    called = []
+def _use(session: Session, tools: dict[str, Any], skip: set[str]) -> dict[str, Any]:
+    """Call each read-only tool that needs no arguments once, as a client would: {name: result or None}."""
+    called: dict[str, Any] = {}
     for name, tool in sorted(tools.items()):
         schema = tool.get("inputSchema") or {}
         if name in skip or (tool.get("annotations") or {}).get("readOnlyHint") is not True or schema.get("required"):
             continue
+        result = None
         try:
-            session.request("tools/call", {"name": name, "arguments": {}})
+            message = session.request("tools/call", {"name": name, "arguments": {}}).message
+            result = message.get("result") if isinstance(message, dict) else None
         except TimeoutError:  # a slow tool is still a use; the listing that follows is what matters
             pass
-        called.append(name)
+        called[name] = result
     return called
 
 
+def output_findings(revision: str, outputs: dict[str, Any]) -> list[Finding]:
+    """SEC-07: one finding per tool and rule, at the first place it occurs in the result."""
+    findings = {}
+    for name, result in sorted(outputs.items()):
+        result = result if isinstance(result, dict) else {}
+        # structuredContent first: its path names the field (alerts/6/note), not a JSON blob
+        ordered = {k: result[k] for k in sorted(result, key=lambda k: k != "structuredContent")}
+        for path, text in _texts(ordered):
+            hidden = invisible(text)
+            if hidden and (name, "output.invisible") not in findings:
+                tags = _decoded_tags(text)
+                findings[name, "output.invisible"] = Finding(
+                    HIGH, revision, "tool output", name, path, "output.invisible",
+                    f"{len(hidden)} invisible: {', '.join(sorted(set(hidden))[:6])}"
+                    + (f"; tag characters spell {json.dumps(tags)[:120]}" if tags else ""))
+            shown = "".join(c for c in text if not _is_invisible(c))
+            for why, pattern in OUTPUT_PHRASES:
+                match = re.search(pattern, shown, re.I)
+                if match and (name, "output.injection") not in findings:
+                    findings[name, "output.injection"] = Finding(
+                        MEDIUM, revision, "tool output", name, path, "output.injection",
+                        f"{why}: \"{_excerpt(shown, match.start(), match.end())}\"")
+    return _sorted(list(findings.values()))
+
+
 def live(target: Target, revisions: tuple[str, ...], timeout: float, skip: set[str] = frozenset()
-         ) -> tuple[dict[str, Any], dict[str, Any], list[str]]:
-    """Per revision, in one session: list the surface, use it, list it again. (before, after, calls)."""
+         ) -> tuple[dict[str, Any], dict[str, Any], dict[str, dict[str, Any]]]:
+    """Per revision, in one session: list the surface, use it, list it again.
+
+    (before, after, outputs): `outputs` is {revision: {tool called: its result, or None}}.
+    """
     before: dict[str, Any] = {"mcpqa_snapshot": 1, "server": {}, "revisions": {}}
     after: dict[str, Any] = {"mcpqa_snapshot": 1, "server": {}, "revisions": {}}
-    calls: list[str] = []
+    outputs: dict[str, dict[str, Any]] = {}
     for revision in revisions:
         with open_wire(target, timeout) as wire:
             session = Session(wire, revision)
@@ -214,13 +260,13 @@ def live(target: Target, revisions: tuple[str, ...], timeout: float, skip: set[s
                 continue
             try:
                 before["revisions"][revision] = surface_of(session)
-                calls = _use(session, before["revisions"][revision]["tools"], skip)
+                outputs[revision] = _use(session, before["revisions"][revision]["tools"], skip)
                 after["revisions"][revision] = surface_of(session)
             except AssertionError as error:
                 raise SnapshotError(f"{revision}: {error}") from None
     if not before["revisions"]:
         raise SnapshotError("the target served none of the revisions")
-    return before, after, calls
+    return before, after, outputs
 
 
 # --- pins (SEC-04) -------------------------------------------------------------------------

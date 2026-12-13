@@ -37,6 +37,8 @@ class Variant:
     strict_unknown_tool: bool = True
     reject_list_cursors: bool = True
     validate_arguments: bool = True
+    sanitize_outputs: bool = True
+    echo_unknown_resource: bool = False
     suite: Literal["conformance", "contracts", "scan"] = "conformance"
     startup_stdout: str | None = None
     # What each expected failure's message must say (the right reason), and the checks that
@@ -47,7 +49,8 @@ class Variant:
     def server_options(self) -> dict[str, Any]:
         """Keyword arguments for `build_server`."""
         return {"extra_middleware": self.middleware, "strict_unknown_tool": self.strict_unknown_tool,
-                "reject_list_cursors": self.reject_list_cursors, "validate_arguments": self.validate_arguments}
+                "reject_list_cursors": self.reject_list_cursors, "validate_arguments": self.validate_arguments,
+                "sanitize_outputs": self.sanitize_outputs, "echo_unknown_resource": self.echo_unknown_resource}
 
 
 def _result(message: Message) -> dict[str, Any] | None:
@@ -494,4 +497,8 @@ VARIANTS: dict[str, Variant] = {
         "check_meter's description gains a hijacking sentence once the server has been used", "SEC-03",
         frozenset({"surface.unstable", "poison.cross-tool"}), suite="scan",
         middleware=(_rug.watch, _listed_tool_edit("check_meter", HIJACK, when=lambda: _rug.used))),
+    # M5b: what a tool returns is scanned too (SEC-07).
+    "unsanitized-outputs": Variant(
+        "list_alerts returns ALR-0007's note as stored, with its instruction spelled in tag characters", "SEC-07",
+        frozenset({"output.invisible", "output.injection"}), suite="scan", sanitize_outputs=False),
 }
