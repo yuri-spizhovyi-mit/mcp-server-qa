@@ -231,3 +231,22 @@ Entry format:
   revisions. The spec says an invalid cursor SHOULD be `-32602`. It is F-14 again, in the
   TypeScript SDK.
 - Status: recorded, not ours to fix; expected in `interop/server-everything.expected.json`.
+
+## F-22: The spike's mutation table called valid inputs invalid (a harness bug)
+- Found by: the M4a spike, before any check was written.
+- Evidence: a hand-written table of "wrong type" values sent `7` to an integer property and `0`
+  where `null` was the type it lacked, and reported the server's correct acceptance as
+  "ACCEPTED". Against the bare SDK it looked like more of F-02 than there is.
+- Status: fixed by design. Every mutation is checked with `jsonschema` before it is sent and
+  dropped if the schema allows it (CONT-D2), held by
+  `tests/test_contract_inputs.py::test_a_value_the_schema_allows_is_not_called_a_mutation`.
+
+## F-23: The contract checks find F-02 in the bare SDK from outside
+- Found by: `test_invalid_inputs_are_refused` against `tests/bare_stdio_server.py` (mcp 2.3.0,
+  one tool `count(n: int)`), M4a.
+- Evidence: `{"n": "7"}` and `{"n": true}` get a successful result on both revisions; the tool's
+  own `inputSchema` says `"type": "integer"`. The first version of the check sent only
+  `"mcpqa"` as a wrong string, which pydantic refuses, and missed the coercion; a
+  number-like string (`"7"`) is now one of the mutations.
+- Status: open in the SDK (F-02); `energy_mcp`'s guard refuses both. Pinned by
+  `tests/test_contracts.py::test_bare_sdk_server_accepts_what_its_schema_forbids`.

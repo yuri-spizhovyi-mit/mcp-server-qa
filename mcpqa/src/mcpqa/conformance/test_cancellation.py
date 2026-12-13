@@ -25,20 +25,10 @@ from mcpqa.expect import SHOULD, result_of
 from mcpqa.inflight import InFlight
 from mcpqa.plugin import not_applicable
 from mcpqa.protocol import MODERN, NotServed, Session
+from mcpqa.tools import listed_tools
 from mcpqa.wire import HttpWire, StdioWire
 
 MIN_WATCH = 0.5  # seconds: the shortest quiet spell that counts as "stopped"
-
-
-def _listed_tools(session: Session) -> list[dict[str, Any]]:
-    tools, cursor = [], None
-    for _ in range(100):
-        page = result_of(session.request("tools/list", {"cursor": cursor} if cursor else None))
-        tools += [t for t in page.get("tools") or [] if isinstance(t, dict)]
-        cursor = page.get("nextCursor")
-        if not cursor:
-            break
-    return tools
 
 
 def _slow_call(session: Session, option: dict[str, Any] | None, allow_writes: bool) -> dict[str, Any]:
@@ -46,7 +36,7 @@ def _slow_call(session: Session, option: dict[str, Any] | None, allow_writes: bo
         not_applicable("no --slow-call given")
     if "tools" not in session.capabilities:
         not_applicable("the target declares no tools")
-    tool = next((t for t in _listed_tools(session) if t.get("name") == option["name"]), None)
+    tool = next((t for t in listed_tools(session) if t.get("name") == option["name"]), None)
     assert tool is not None, f"--slow-call names {option['name']!r}, which the target does not list"
     if (tool.get("annotations") or {}).get("readOnlyHint") is not True and not allow_writes:
         not_applicable(f"--slow-call names {option['name']!r}, which is not annotated readOnlyHint; "

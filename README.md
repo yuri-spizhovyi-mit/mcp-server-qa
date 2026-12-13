@@ -37,7 +37,7 @@ The tests mint their own tokens; see `tests/issuer.py`.
 
 ## Check any MCP server with mcpqa
 
-`mcpqa` is a pytest plugin that checks a server's protocol conformance on both revisions (2025-11-25 and 2026-07-28). It speaks the protocol with its own client, not an SDK. Run it in Windows PowerShell, in the repo folder:
+`mcpqa` is a pytest plugin that checks a server's protocol conformance and its tool contracts on both revisions (2025-11-25 and 2026-07-28). It speaks the protocol with its own client, not an SDK. Run it in Windows PowerShell, in the repo folder:
 
 ```powershell
 .\.venv\Scripts\python -m pytest --pyargs mcpqa.conformance -rs --% --target "stdio:[\"C:\\path\\to\\python.exe\", \"-m\", \"energy_mcp\"]"
@@ -63,6 +63,22 @@ To run those two locally you need Node 24 (Windows PowerShell, in the repo folde
 cd interop; npm ci; cd ..
 .\.venv\Scripts\python -m pytest tests/test_server_everything.py tests/test_ts_interop.py
 ```
+
+### Tool contracts
+
+A second suite tests every tool against its own published schemas (Windows PowerShell, in the repo folder):
+
+```powershell
+.\.venv\Scripts\python -m pytest --pyargs mcpqa.contracts -rs --% --target "stdio:[\"C:\\path\\to\\python.exe\", \"-m\", \"energy_mcp\", \"--check-step-seconds\", \"0\"]"
+```
+
+- **Valid inputs** (the smallest, every boundary value, then generated ones) must get a result, never a JSON-RPC error, and a success must match the tool's `outputSchema`.
+- **Invalid inputs** (wrong types, missing or unexpected properties, out of range), each confirmed invalid with `jsonschema` first, must be refused with `isError` or `-32602`.
+- **Published schemas** must be valid JSON Schema.
+- **Real IDs:** generated strings are partly taken from the server's own list results, so calls reach real records, not just "unknown ID".
+- **Budget:** `--contract-examples N` generated calls per tool and revision (default 50). Runs are deterministic, and a failure is shrunk to the smallest input that still fails.
+- `energy_mcp`'s `check_meter` takes 5 s per successful call by default; the hidden `--check-step-seconds 0` above makes it instant. The broken copies are in `tests/test_contracts.py`.
+
 
 ## Try it with Claude (no API key)
 

@@ -1,7 +1,7 @@
 """The mcpqa pytest plugin: run `pytest --pyargs mcpqa.conformance --target <server>`.
 
 Options: `--target` (PROTO-D3), `--token-env`, `--protocol-version` (repeatable; default
-both), `--allow-writes`, `--mcpqa-timeout`, `--slow-call` (PROTO-D6). A check whose precondition the target lacks
+both), `--allow-writes`, `--mcpqa-timeout`, `--slow-call` (PROTO-D6), `--contract-examples` (CONT-D4). A check whose precondition the target lacks
 calls `not_applicable(reason)`: it is reported as skipped with "not applicable: <reason>",
 never as a silent pass.
 """
@@ -24,7 +24,7 @@ def not_applicable(reason: str) -> NoReturn:
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
-    group = parser.getgroup("mcpqa", "mcpqa: MCP server conformance")
+    group = parser.getgroup("mcpqa", "mcpqa: MCP server conformance and contracts")
     group.addoption("--target", help='the server: stdio:["cmd", "arg"], stdio:cmd arg, or http://host:port/mcp')
     group.addoption("--token-env", help="environment variable holding a bearer token for an HTTP target")
     group.addoption("--protocol-version", action="append", choices=REVISIONS,
@@ -33,6 +33,8 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     group.addoption("--mcpqa-timeout", type=float, default=10.0, help="upper bound for any wait, seconds")
     group.addoption("--slow-call", help='a tool call that takes seconds and reports progress, for the cancellation '
                                         'checks: {"name": "tool", "arguments": {...}}')
+    group.addoption("--contract-examples", type=int, default=50,
+                    help="generated calls per tool and revision for each contract check (CONT-D4)")
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -81,6 +83,14 @@ def slow_call_option(pytestconfig: pytest.Config) -> dict[str, Any] | None:
             or not isinstance(call.get("arguments", {}), dict) or set(call) - {"name", "arguments"}):
         raise pytest.UsageError('bad --slow-call: use {"name": "tool", "arguments": {...}}')
     return {"name": call["name"], "arguments": call.get("arguments", {})}
+
+
+@pytest.fixture(scope="session")
+def contract_examples(pytestconfig: pytest.Config) -> int:
+    count = pytestconfig.getoption("contract_examples")
+    if count < 1:
+        raise pytest.UsageError("--contract-examples must be at least 1")
+    return count
 
 
 @pytest.fixture(scope="session")

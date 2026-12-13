@@ -291,8 +291,9 @@ class McpqaReport:
         return {key for key, value in self.outcomes.items() if value == outcome}
 
 
-def run_mcpqa(workdir: Path, target: str, *extra: str, env: dict[str, str] | None = None) -> McpqaReport:
-    """Run mcpqa's conformance checks against `target` as an outsider would, in a fresh pytest process.
+def run_mcpqa(workdir: Path, target: str, *extra: str, env: dict[str, str] | None = None,
+              suite: str = "conformance") -> McpqaReport:
+    """Run one mcpqa suite (`mcpqa.<suite>`) against `target` as an outsider would, in a fresh pytest process.
 
     Results come from a JUnit XML report. `-c` points at an empty ini in `workdir`, so the
     repo's own pytest settings play no part. The process inherits the environment plus `env`.
@@ -301,7 +302,7 @@ def run_mcpqa(workdir: Path, target: str, *extra: str, env: dict[str, str] | Non
     ini, report = workdir / "empty.ini", workdir / "mcpqa-report.xml"
     ini.write_text("[pytest]\n", encoding="utf-8")
     result = subprocess.run([sys.executable, "-m", "pytest", "-c", str(ini), "--rootdir", str(workdir),
-                             "--pyargs", "mcpqa.conformance", "--target", target, "--mcpqa-timeout", "5",
+                             "--pyargs", f"mcpqa.{suite}", "--target", target, "--mcpqa-timeout", "5",
                              "-p", "no:cacheprovider", f"--junitxml={report}", *extra],
                             cwd=workdir, env={**os.environ, **(env or {})}, capture_output=True, text=True,
                             timeout=900)
