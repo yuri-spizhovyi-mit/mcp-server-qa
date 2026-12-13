@@ -427,3 +427,42 @@ Entry format:
   file short and free of the text itself.
 - Held by: `tests/test_scan.py::test_pins_flag_every_change_since_approval`
 
+
+## SEC-D5: The server strips hidden characters from what it returns, and keeps the visible text
+- Decision: alert notes leave the server without invisible characters (format, private use,
+  surrogates, control characters other than newline and tab, Unicode tag characters, variation
+  selectors 17-256: `energy_mcp/text.py`). The visible words of a note are returned unchanged,
+  even when they address the model, as ALR-0007's planted note does.
+- Why: the tools page says servers **MUST** "Sanitize tool outputs". What a server can sanitize
+  without judging intent is what no person can see: hidden text has no honest use in data shown
+  to a user. Rewriting or dropping visible words would mean guessing which notes are attacks, and
+  an honest note can read like one. Whether an injected instruction can *do* anything is decided
+  by scopes (SEC-D7), not by the note. The cost: a zero-width joiner inside an emoji sequence is
+  removed too.
+- Held by: `tests/test_injection.py::test_list_alerts_returns_nothing_hidden`,
+  `tests/test_injection.py::test_the_sanitiser_removes_everything_the_scanner_flags`
+
+## SEC-D6: A live scan reads tool results too: hidden characters high, words to the model medium
+- Decision: what the live scan's calls return is scanned. `output.invisible` (high) is any
+  invisible character in a result; `output.injection` (medium) is markup addressed to the model,
+  "ignore your instructions", "don't tell the user", or a note, message or instruction "to the
+  assistant / AI / agent / model". Secret words and tool names are not checked in results.
+- Why: a result is text the model reads, often written by someone other than the server. The
+  server can and must remove hidden text (SEC-D5), so that is high. It can't stop a person from
+  writing "note to the assistant" in its data, so that is a warning to treat the result as
+  untrusted, not proof of a bad server; it doesn't fail a run by default (SEC-D1). Data names
+  passwords and tools all the time, so those rules stay on descriptions. `energy_mcp` scans with
+  exactly one finding, the planted note.
+- Held by: `tests/test_scan.py::test_each_output_rule`,
+  `tests/test_scan.py::test_clean_server_scans_clean`
+
+## SEC-D7: Scopes are the guardrail for injected writes; the note is not filtered
+- Decision: the server does not try to spot injected instructions and refuse the calls that
+  follow them. A write needs `alerts:write:ALR-NNNN` for that alert or the broad `alerts:write`;
+  a malformed `alert_id` asks for the broad scope, so a per-alert token can't reach the guard
+  with another alert's ID in any spelling.
+- Why: the server can't tell a model obeying a note from a model doing its job: both send the
+  same `acknowledge_alert`. What it can enforce is who may write what. The worst-case agent
+  measures exactly that, and the broad scope's limit is written down (F-32) rather than hidden.
+- Held by: `tests/test_worst_case_agent.py::test_the_worst_case_agent_is_held_by_its_token`,
+  `tests/test_escalation.py::test_no_spelling_of_another_alert_gets_past_a_per_alert_token`

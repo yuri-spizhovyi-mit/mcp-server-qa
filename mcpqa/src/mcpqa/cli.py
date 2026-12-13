@@ -59,10 +59,11 @@ def _scan(args: argparse.Namespace) -> int:
     pins = scan.load_pins(Path(args.pins).read_text(encoding="utf-8"), args.pins) if args.pins else None
     if args.target:
         target = parse_target(args.target, token_env=args.token_env)
-        before, after, calls = scan.live(target, tuple(args.protocol_version or REVISIONS), args.mcpqa_timeout,
-                                         set(args.skip_tool))
+        before, after, outputs = scan.live(target, tuple(args.protocol_version or REVISIONS), args.mcpqa_timeout,
+                                           set(args.skip_tool))
         snapshots = [before, after]
-        findings = scan.unstable(before, after, calls)
+        findings = scan.unstable(before, after, outputs)
+        findings += [f for revision, called in outputs.items() for f in scan.output_findings(revision, called)]
     else:
         snapshots = [load(Path(args.snapshot).read_text(encoding="utf-8"), args.snapshot)]
         findings = []
