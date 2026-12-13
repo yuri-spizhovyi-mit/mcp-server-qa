@@ -77,6 +77,6 @@ def test_bare_sdk_server_accepts_what_its_schema_forbids(tmp_path: Path) -> None
 
 @pytest.mark.req("CONT-04")
 def test_every_broken_copy_belongs_to_a_tested_suite() -> None:
-    assert {v.suite for v in VARIANTS.values()} == {"conformance", "contracts"}
+    assert {v.suite for v in VARIANTS.values()} == {"conformance", "contracts", "scan"}
     assert all(v.transport == "stdio" and v.expected_message for v in CONTRACTS.values())
     assert {v.requirement for v in CONTRACTS.values()} == {"CONT-01", "CONT-02", "CONT-03"}

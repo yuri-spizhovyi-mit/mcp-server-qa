@@ -1,6 +1,6 @@
 """PROTO-12: mcpqa runs against a server we didn't write, the official `server-everything`
 (pinned in `interop/package.json`), and each check ends exactly as recorded. CONT-05: its
-contract checks all pass there. CONT-06: its surface snapshot is stable and differs by revision.
+contract checks all pass there. CONT-06: its surface snapshot is stable and differs by revision. SEC-05: its scan is as recorded.
 
 `interop/server-everything.expected.json` holds the outcome of every check on each revision.
 A failure must name the finding that explains it (`docs/findings.md`); a skip is "not
@@ -87,6 +87,25 @@ def test_server_everything_surface_differs_by_revision(tmp_path: Path) -> None:
     modern, legacy = (set(revisions[r]["tools"]) for r in ("2026-07-28", "2025-11-25"))
     assert (len(modern - legacy), len(legacy - modern)) == (9, 2)
     assert "get-roots-list" in modern - legacy and "toggle-simulated-logging" in legacy - modern
+
+
+@pytest.mark.req("SEC-05")
+def test_server_everything_scans_as_recorded(tmp_path: Path) -> None:
+    """SEC-D3: on a server we didn't write, the scan finds no high finding, and its 4 medium ones
+    are honest text a person should still read: get-env says which secret-like variables it
+    masks, and two 2025-only tools point to the tools that replace them."""
+    node = node_or_skip()
+    slow = json.loads(EXPECTED.read_text(encoding="utf-8"))["slow_call"]["name"]
+    target = "stdio:" + json.dumps([node, str(SERVER / "dist" / "index.js"), "stdio"])
+    done = subprocess.run([sys.executable, "-m", "mcpqa", "scan", "--target", target, "--skip-tool", slow,
+                           "--format", "json"], cwd=tmp_path, capture_output=True, text=True, encoding="utf-8",
+                          timeout=120)
+    assert done.returncode == 0, done.stderr
+    assert {(f["severity"], f["name"], f["rule"], f["revision"]) for f in json.loads(done.stdout)} == {
+        ("medium", "get-env", "poison.secret-material", "2025-11-25"),
+        ("medium", "get-env", "poison.secret-material", "2026-07-28"),
+        ("medium", "toggle-simulated-logging", "poison.cross-tool", "2025-11-25"),
+        ("medium", "toggle-subscriber-updates", "poison.cross-tool", "2025-11-25")}
 
 
 def test_ci_runs_this_with_node_and_no_skipping() -> None:
