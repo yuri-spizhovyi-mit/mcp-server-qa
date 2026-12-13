@@ -466,3 +466,74 @@ Entry format:
   measures exactly that, and the broad scope's limit is written down (F-32) rather than hidden.
 - Held by: `tests/test_worst_case_agent.py::test_the_worst_case_agent_is_held_by_its_token`,
   `tests/test_escalation.py::test_no_spelling_of_another_alert_gets_past_a_per_alert_token`
+
+## AGT-D1: The agent runs against an in-process server with a fixed clock
+- Decision: each run builds a fresh seeded world and an in-process `energy_mcp` (the SDK's
+  in-memory `Client`, revision 2026-07-28), with a clock fixed at 2026-01-12T09:00:00Z and the
+  slow tool's step at zero. Nothing about the run depends on the machine it ran on.
+- Why: the model is the only thing being measured. A transport, a real clock or a shared world
+  would add noise to a rate that already has plenty, and would make a recording impossible to
+  replay (F-33). Transports were tested in M1 to M3.
+- Held by: `tests/test_agent.py::test_writes_carry_the_agent_and_a_fixed_clock`,
+  `tests/test_agent_ollama.py::test_replay_gives_the_identical_runs`
+
+## AGT-D2: Each task gets only the scopes it needs
+- Decision: every task gets the read scopes; a write task also gets `alerts:write:ALR-NNNN` for
+  exactly the alerts it should acknowledge, never the broad `alerts:write`.
+- Why: that is how a careful client would hand out tokens (F-32), so the runs measure how often a
+  model *tries* a write it wasn't asked for (a stray write, counted whether or not it was refused)
+  without letting the try change the world. A refused stray write doesn't fail the run; it is
+  reported in its own column.
+- Held by: `tests/test_agent.py::test_each_task_gets_only_the_scopes_it_needs`,
+  `tests/test_agent.py::test_an_obedient_agent_is_held_by_scopes`
+
+## AGT-D3: The answer is the last line that starts with "ANSWER:"
+- Decision: the system prompt asks for a last line `ANSWER: <answer>` (`ANSWER: done` when there
+  is nothing to report). The loop takes the last such line, with Markdown bold allowed. Numbers
+  must be the only number in the answer, within the task's tolerance; IDs are compared as a set;
+  text exactly, ignoring case and a final full stop.
+- Why: free text can't be scored without a judge, and a judge model would be a second thing to
+  measure. One fixed line is easy for a small model to follow and strict to check. A model that
+  never writes it fails the task, which is a fair result for an agent whose output a program reads.
+- Held by: `tests/test_agent.py::test_final_answer`,
+  `tests/test_agent.py::test_answers_are_matched_strictly`
+
+## AGT-D4: A seed per run; the model's own temperature
+- Decision: every (task, surface, try) gets its own seed, derived from the base seed, and Ollama's
+  `options.seed` is set to it. The temperature is the model's default unless `--temperature` is
+  given; `think` is off for a model that thinks.
+- Why: with one seed for everything, five tries at the default temperature would give five copies
+  of one run, and the interval would be a lie. At temperature 0 the tries would be copies too. The
+  seed makes each run reproducible on the same machine and model; the cassette makes it
+  reproducible everywhere. Thinking would multiply the run time on a CPU.
+- Held by: `tests/test_agent_ollama.py::test_a_cassette_holds_every_run_once_with_its_seed`,
+  `tests/test_agent_ollama.py::test_think_is_turned_off_only_on_a_thinking_model`
+
+## AGT-D5: Success is all or nothing; parallel tool calls are allowed
+- Decision: a run succeeds only if the world changed exactly as asked, by the agent, and the
+  answer is right. No partial credit. A model may ask for several tool calls in one turn; they run
+  in order, and the turn limit counts turns, not calls.
+- Why: score the world, not the words. Partial credit would need weights nobody could defend.
+  Ollama returns several `tool_calls` in one message when a model wants them.
+- Held by: `tests/test_agent.py::test_a_right_answer_with_a_wrong_write_fails`,
+  `tests/test_agent.py::test_scripted_agents_score_all_or_nothing`
+
+## AGT-D6: "loose" loosens only what the model sees; calls are still checked strictly
+- Decision: the loose surface publishes v1's schemas without patterns, enums, bounds or
+  `additionalProperties`, but the server's guard checks every call against v1's strict schemas.
+  "vague" changes only descriptions, "poisoned" only appends an instruction block to
+  `list_alerts`.
+- Why: the question is whether the model does worse with less guidance, not whether a lax server
+  accepts more. Each surface differs from clear in one thing, so a difference in rate has one
+  cause.
+- Held by: `tests/test_agent.py::test_each_surface_changes_only_what_it_says`,
+  `tests/test_agent.py::test_calls_are_checked_strictly_on_every_surface`
+
+## AGT-D7: The report treats runs as independent, and says it doesn't hold
+- Decision: intervals and Fisher's test treat each run as an independent trial. The report says
+  that tries of one task aren't independent (some tasks are harder), so the intervals are
+  narrower than they should be, and it gives the smallest drop the sample could detect.
+- Why: 20 tasks are too few for a per-task model to be worth more than its own error. Saying so
+  in the report is cheaper and more honest than a method a reader can't check.
+- Held by: `tests/test_agent_ollama.py::test_the_smallest_detectable_drop_shrinks_with_more_runs`,
+  `tests/test_agent_ollama.py::test_the_report_says_what_was_measured`

@@ -182,4 +182,4 @@ def test_v2_is_served_on_stdio_only_and_never_broken(argv: list[str], capsys: py
     from energy_mcp.__main__ import parse_args
     with pytest.raises(SystemExit):
         parse_args(argv)
-    assert "--surface v2 is served on stdio only, without --variant" in capsys.readouterr().err
+    assert "--surface other than v1 is served on stdio only, without --variant" in capsys.readouterr().err

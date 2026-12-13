@@ -339,3 +339,13 @@ Entry format:
 - Status: open by design, and the reason the per-alert scope exists. The server can't tell an
   obeyed injection from a real request (SEC-D7); a client should hand an agent the narrowest
   token for its task. M6 measures how often a real model follows the note.
+
+## F-33: An acknowledgement's time came from the wall clock, so a replay drifted
+- Found by: the first replay of a cassette recorded through the fake Ollama, M6a (a bug in the
+  harness).
+- Evidence: every write task stopped with `Drift` at turn 2. `acknowledge_alert` returns
+  `acknowledged_at`, which came from the real clock, so the tool result the replayed model was
+  shown differed from the recorded one, and so did the request hash.
+- Status: fixed. The agent loop gives the server a fixed clock (AGT-D1), and the tests check the
+  time a write carries. It is the replay check doing its job: a cassette is only worth keeping if
+  a changed tool result stops it.
