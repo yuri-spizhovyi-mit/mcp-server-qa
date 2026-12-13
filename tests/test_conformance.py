@@ -35,7 +35,8 @@ CLEAN_SKIPS = {
 }
 # Every check some broken copy must fail. The clean runs must see exactly these checks, so a
 # new check without a broken copy (one that can't be shown to fail) fails this test.
-CATCHABLE = frozenset().union(*(v.expected_failures for v in VARIANTS.values()))
+CONFORMANCE = {name: v for name, v in VARIANTS.items() if v.suite == "conformance"}
+CATCHABLE = frozenset().union(*(v.expected_failures for v in CONFORMANCE.values()))
 # mcpqa sends far more than the default 60 requests a minute; the limit itself is AUTH-06's to test.
 HTTP_SERVER = ("--rate-limit", "10000", *STEP)
 
@@ -57,7 +58,7 @@ def clean(tmp_path_factory: pytest.TempPathFactory) -> dict[str, McpqaReport]:
 
 
 def variants_for(requirement: str, transport: str = "stdio") -> list[str]:
-    return [name for name, v in VARIANTS.items() if v.requirement == requirement and v.transport == transport]
+    return [name for name, v in CONFORMANCE.items() if v.requirement == requirement and v.transport == transport]
 
 
 def check_broken_copy(clean: dict[str, McpqaReport], workdir: Path, name: str) -> None:
@@ -129,8 +130,8 @@ def test_every_broken_copy_is_tested() -> None:
     """A variant whose (transport, requirement) has no test function here would never run."""
     tested = {("stdio", r) for r in ("PROTO-02", "PROTO-03", "PROTO-04", "PROTO-05", "PROTO-06", "PROTO-07")}
     tested |= {("stdio", "PROTO-10"), ("http", "PROTO-03"), ("http", "PROTO-10")}
-    assert {n for n, v in VARIANTS.items() if (v.transport, v.requirement) in tested} == set(VARIANTS)
-    assert [n for n, v in VARIANTS.items() if not v.expected_message] == []  # every copy names its reason
+    assert {n for n, v in CONFORMANCE.items() if (v.transport, v.requirement) in tested} == set(CONFORMANCE)
+    assert [n for n, v in CONFORMANCE.items() if not v.expected_message] == []  # every copy names its reason
 
 
 @pytest.mark.req("PROTO-08")

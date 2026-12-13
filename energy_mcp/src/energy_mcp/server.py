@@ -175,18 +175,19 @@ def _tools(world: World, clock: Callable[[], datetime], identity: Identity, chec
 def build_server(world: World | None = None, *, clock: Callable[[], datetime] = utc_now,
                  identity: Identity = Identity("local-operator", READ_SCOPES),
                  extra_middleware: tuple[Any, ...] = (), strict_unknown_tool: bool = True,
-                 reject_list_cursors: bool = True, check_step_seconds: float = 0.5) -> MCPServer:
+                 reject_list_cursors: bool = True, check_step_seconds: float = 0.5,
+                 validate_arguments: bool = True) -> MCPServer:
     """`identity` is the caller when no token is present: stdio and in-process (AUTH-D3).
 
     `check_step_seconds` is how long each of check_meter's steps takes (tests pass 0).
-    `extra_middleware` runs outermost; it and the two guard flags are for broken copies only
+    `extra_middleware` runs outermost; it and the three guard flags are for broken copies only
     (`variants.py`).
     """
     world = build_world() if world is None else world
     tools = _tools(world, clock, identity, check_step_seconds)
     assert tuple(t.name for t in tools) == TOOL_NAMES
     guard = ArgumentGuard({t.name: t.parameters for t in tools}, PROMPT_ARGS, strict_unknown_tool=strict_unknown_tool,
-                          reject_list_cursors=reject_list_cursors)
+                          reject_list_cursors=reject_list_cursors, validate_arguments=validate_arguments)
     # The first middleware is the outermost: scopes are checked before arguments.
     server = MCPServer("energy-mcp", version=__version__, tools=tools,
                        middleware=[*extra_middleware, ScopeGuard(identity), guard])

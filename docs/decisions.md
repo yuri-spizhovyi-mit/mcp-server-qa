@@ -273,3 +273,68 @@ Entry format:
   tool error can't be told apart from a clean refusal, so fuzzing (M4) would miss it.
   Internals (paths, stack traces) stay on the server.
 - Held by: `tests/test_tools_behaviour.py::test_tool_crash_is_internal_error`
+
+## CONT-D1: What must a call that the tool's `inputSchema` allows get?
+- Decision: within `--mcpqa-timeout`, a result, not a JSON-RPC error. `isError: true` is clean
+  handling: a schema-valid ID may still not exist. A successful result of a tool that declares
+  an `outputSchema` carries `structuredContent` valid against it. A `-32603` is named as a crash.
+- Why: the spec's two MUSTs for tools are "validate all tool inputs" and "provide structured
+  results that conform to" the output schema. An input the schema allows has passed
+  validation, so a protocol error means the server refused its own contract.
+- Held by: `mcpqa/contracts/test_tool_contracts.py::test_valid_inputs_get_valid_results`, with
+  the broken copies `crashes-on-edge-value` and `output-breaks-schema` (`tests/test_contracts.py`)
+
+## CONT-D2: What must a call that the tool's `inputSchema` forbids get?
+- Decision: `isError: true` or `-32602`. A success fails ("MUST validate all tool inputs"), and
+  so does any other error, `-32603` included. Every mutation is checked with `jsonschema`
+  before it is sent, so the harness never calls a valid input invalid.
+- Why: both revisions list input validation errors as tool execution errors, but arguments
+  that are not an object, for example, are reasonably a protocol error; either refuses
+  cleanly. The `jsonschema` referee exists because the M4a spike's hand-written table called
+  `7` a wrong type for an integer (F-22).
+- Held by: `mcpqa/contracts/test_tool_contracts.py::test_invalid_inputs_are_refused`,
+  `tests/test_contract_inputs.py::test_every_mutation_breaks_the_schema_and_the_usual_ones_are_there`,
+  `tests/test_contracts.py::test_bare_sdk_server_accepts_what_its_schema_forbids`
+
+## CONT-D3: Where do realistic IDs come from?
+- Decision: before fuzzing, `mcpqa` calls each read-only tool that needs no arguments once,
+  keeps the strings in its `structuredContent` (at most 1000), and draws a string property
+  from those that validate against it half the time. The smallest valid input uses them
+  first. No profile file.
+- Why: in the spike, 196 of 200 generated meter IDs named no meter, so the success path and
+  its output were barely checked. The server's own list results are the one source of real
+  IDs that works on any server, and it needs nothing from the person running `mcpqa`.
+- Held by: `tests/test_contract_inputs.py::test_harvested_ids_are_used_where_they_fit`
+
+## CONT-D4: How many calls, and are they the same every run?
+- Decision: the smallest valid input and the boundary values (each `minimum`, `maximum`, the
+  shortest and longest string, every `enum` value) first, then `--contract-examples N`
+  (default 50) generated inputs per tool and revision. Hypothesis runs with `derandomize=True`
+  and no example database, and shrinks a failure to the smallest input that still fails.
+- Why: boundary values find off-by-one bugs deterministically and cheaply; generated inputs
+  find what nobody thought to list. CLAUDE.md requires every run to be deterministic, and a
+  saved example database would make one machine's run differ from another's.
+- Held by: `tests/test_contract_inputs.py::test_boundaries_are_valid_and_reach_every_edge`,
+  `tests/test_contracts.py::test_contract_checks_catch_their_broken_copies[crashes-on-edge-value]`
+
+## CONT-D5: What happens to a tool whose schema can't be used?
+- Decision: an `inputSchema` that is not an object schema, or either schema failing the JSON
+  Schema meta-schema (2020-12 unless it names a dialect), fails
+  `test_published_schemas_are_valid`, and that tool is left out of the two fuzzing checks. A
+  schema Hypothesis can't generate from makes that tool "not applicable", with the reason.
+- Why: one broken schema should fail one check, not every check that touches the tool; and an
+  unsupported keyword is a limit of the generator, not a fault of the server.
+- Held by: `mcpqa/contracts/test_tool_contracts.py::test_published_schemas_are_valid`, with the
+  broken copy `publishes-invalid-schema`; `tests/test_contract_inputs.py::test_schema_problems_are_named`
+
+## CONT-D6: What do the contract checks do with a tool that is slow, or needs a client capability?
+- Decision: the tool named in `--slow-call` is left out of harvesting and of both fuzzing
+  checks. A harvest call that times out is skipped. A fuzzing call that times out fails, and
+  its message says to name the tool in `--slow-call` if it is slow by design. A `-32021`
+  answer (2026-07-28: the call needs a client capability `mcpqa` doesn't declare; it declares
+  none) passes both checks.
+- Why: found against `server-everything`, whose read-only `trigger-long-running-operation`
+  needs no arguments and runs 10 s by default, and whose `get-roots-list` needs the `roots`
+  capability. Neither breaks a contract; reporting them would be false alarms. The person
+  running `mcpqa` already declares the slow call for the cancellation checks.
+- Held by: `tests/test_server_everything.py::test_server_everything_keeps_its_tool_contracts`

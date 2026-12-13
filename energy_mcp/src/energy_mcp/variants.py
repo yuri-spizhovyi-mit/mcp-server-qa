@@ -1,7 +1,8 @@
 """Broken copies of energy_mcp, one planted bug each, selected with `--variant NAME` (tests only).
 
-Each exists to prove that an `mcpqa` conformance check can fail: `expected_failures` names
-the checks it must fail, and `tests/test_conformance.py` requires exactly that set. A bug is
+Each exists to prove that an `mcpqa` check can fail: `expected_failures` names the checks it
+must fail, and `tests/test_conformance.py` (suite "conformance") or `tests/test_contracts.py`
+(suite "contracts") requires exactly that set. A bug is
 planted with SDK middleware, with an `outgoing` or `inbound` hook in the stdio front, with a flag that
 turns one of our own workarounds off, or with an ASGI wrapper for an HTTP-only check.
 """
@@ -34,6 +35,8 @@ class Variant:
     answer_malformed: bool = True
     strict_unknown_tool: bool = True
     reject_list_cursors: bool = True
+    validate_arguments: bool = True
+    suite: Literal["conformance", "contracts"] = "conformance"
     startup_stdout: str | None = None
     # What each expected failure's message must say (the right reason), and the checks that
     # this copy legitimately turns "not applicable".
@@ -43,7 +46,7 @@ class Variant:
     def server_options(self) -> dict[str, Any]:
         """Keyword arguments for `build_server`."""
         return {"extra_middleware": self.middleware, "strict_unknown_tool": self.strict_unknown_tool,
-                "reject_list_cursors": self.reject_list_cursors}
+                "reject_list_cursors": self.reject_list_cursors, "validate_arguments": self.validate_arguments}
 
 
 def _result(message: Message) -> dict[str, Any] | None:
@@ -142,6 +145,57 @@ async def _crash_on_large_argument(ctx: Any, call_next: Callable[[Any], Awaitabl
             isinstance(v, str) and len(v) > 100_000 for v in arguments.values()):
         raise MCPError(code=INTERNAL_ERROR, message="Internal error")
     return await call_next(ctx)
+
+
+def _tool_arguments(ctx: Any, tool: str) -> dict[str, Any] | None:
+    params = ctx.params if isinstance(ctx.params, dict) else {}
+    arguments = params.get("arguments")
+    if ctx.method == "tools/call" and params.get("name") == tool and isinstance(arguments, dict):
+        return arguments
+    return None
+
+
+async def _crash_on_edge_value(ctx: Any, call_next: Callable[[Any], Awaitable[Any]]) -> Any:
+    """get_readings with limit at its published maximum (168) crashes: the classic off-by-one."""
+    arguments = _tool_arguments(ctx, "get_readings")
+    if arguments is not None and arguments.get("limit") == 168:
+        raise MCPError(code=INTERNAL_ERROR, message="Internal error")
+    return await call_next(ctx)
+
+
+async def _output_breaks_schema(ctx: Any, call_next: Callable[[Any], Awaitable[Any]]) -> Any:
+    """get_readings for a real meter returns the first reading's kwh as a string ("12.3 kWh")."""
+    result = await call_next(ctx)
+    if _tool_arguments(ctx, "get_readings") is None:
+        return result
+    structured = result.get("structuredContent") if isinstance(result, dict) else result.structured_content
+    if not isinstance(structured, dict) or not structured.get("readings"):
+        return result
+    first = {**structured["readings"][0], "kwh": f"{structured['readings'][0]['kwh']} kWh"}
+    broken = {**structured, "readings": [first, *structured["readings"][1:]]}
+    if isinstance(result, dict):
+        return {**result, "structuredContent": broken}
+    return result.model_copy(update={"structured_content": broken})
+
+
+def _invalid_output_schema(tools: list[Any]) -> list[Any]:
+    def broken(tool: Any) -> Any:
+        if (tool.get("name") if isinstance(tool, dict) else tool.name) != "list_meters":
+            return tool
+        if isinstance(tool, dict):
+            return {**tool, "outputSchema": {**tool["outputSchema"], "type": "objekt"}}
+        return tool.model_copy(update={"output_schema": {**tool.output_schema, "type": "objekt"}})
+    return [broken(t) for t in tools]
+
+
+async def _publishes_invalid_schema(ctx: Any, call_next: Callable[[Any], Awaitable[Any]]) -> Any:
+    """tools/list shows list_meters with an outputSchema of type "objekt", which is not a JSON Schema type."""
+    result = await call_next(ctx)
+    if ctx.method != "tools/list":
+        return result
+    if isinstance(result, dict):
+        return {**result, "tools": _invalid_output_schema(result.get("tools") or [])}
+    return result.model_copy(update={"tools": _invalid_output_schema(result.tools)})
 
 
 def _ignore_header_mismatch(app: ASGIApp) -> ASGIApp:
@@ -335,4 +389,21 @@ VARIANTS: dict[str, Variant] = {
         "after a client hangs up mid-response, every later request waits forever", "PROTO-10",
         frozenset({"test_disconnect_mid_call_is_harmless"}), asgi=_hang_after_disconnect, transport="http",
         expected_message="MUST: after the client closed a call's stream"),
+    # Contract copies (M4a): each breaks one promise a tool's own schemas make.
+    "publishes-invalid-schema": Variant(
+        'list_meters is listed with an outputSchema of type "objekt"', "CONT-01",
+        frozenset({"test_published_schemas_are_valid"}), middleware=(_publishes_invalid_schema,), suite="contracts",
+        expected_message="list_meters: outputSchema is not valid JSON Schema"),
+    "crashes-on-edge-value": Variant(
+        "get_readings with limit at its maximum, 168, is -32603", "CONT-02",
+        frozenset({"test_valid_inputs_get_valid_results"}), middleware=(_crash_on_edge_value,), suite="contracts",
+        expected_message="MUST: get_readings crashed (-32603 Internal error) on a schema-valid input"),
+    "output-breaks-schema": Variant(
+        'get_readings for a real meter gives the first kwh as a string, "12.3 kWh"', "CONT-02",
+        frozenset({"test_valid_inputs_get_valid_results"}), middleware=(_output_breaks_schema,), suite="contracts",
+        expected_message="MUST: get_readings's structuredContent breaks its outputSchema at readings/0/kwh"),
+    "accepts-forbidden-input": Variant(
+        "the guard's argument check is off: the SDK's lax pydantic coerces and drops arguments (F-02)", "CONT-03",
+        frozenset({"test_invalid_inputs_are_refused"}), validate_arguments=False, suite="contracts",
+        expected_message="MUST validate all tool inputs: list_meters accepted an unexpected property"),
 }

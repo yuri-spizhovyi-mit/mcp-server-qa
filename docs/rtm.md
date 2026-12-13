@@ -5,7 +5,7 @@ hand. CI fails if a requirement has no test, a test cites an unknown requirement
 this file is stale (ENV-04). Full test lists: [`rtm.csv`](rtm.csv). The requirements:
 [`requirements.csv`](requirements.csv).
 
-**36 requirements, 36 traced: 159 requirement-test links.**
+**41 requirements, 41 traced: 170 requirement-test links.**
 
 | Area | Requirements | Links | High-risk |
 |---|---|---|---|
@@ -13,6 +13,7 @@ this file is stale (ENV-04). Full test lists: [`rtm.csv`](rtm.csv). The requirem
 | Server | 9 | 44 | 5 |
 | Auth | 9 | 49 | 7 |
 | Protocol | 13 | 46 | 9 |
+| Contracts | 5 | 11 | 4 |
 
 | ID | Risk | Requirement | Tests |
 |---|---|---|---|
@@ -52,3 +53,8 @@ this file is stale (ENV-04). Full test lists: [`rtm.csv`](rtm.csv). The requirem
 | PROTO-11 | high | energy_mcp stops a cancelled check_meter (its log says so) over stdio on both revisions, over HTTP on 2025-11-25 by notification and on 2026-07-28 by closing the stream, and never answers a cancelled call, where the bare SDK answers -32800 over HTTP on 2025-11-25 (F-18); a call that is not cancelled runs all 10 steps. | `test_f18_bare_sdk_answers_a_cancelled_call_over_legacy_http`<br>`test_cancelled_check_meter_stops_over_stdio`<br>`test_cancelled_check_meter_stops_over_http`<br>`test_a_call_that_is_not_cancelled_finishes` |
 | PROTO-12 | high | mcpqa runs against the official server-everything (version pinned in interop/package.json) over stdio, with its long-running tool as --slow-call, and every check ends as interop/server-everything.expected.json records: each failure names a finding and the phrase its message carries, each skip is not applicable with a reason. | `test_the_pin_is_what_is_installed_and_recorded`<br>`test_server_everything_ends_as_recorded`<br>`test_ci_runs_this_with_node_and_no_skipping` |
 | PROTO-13 | medium | The TypeScript SDK client @modelcontextprotocol/client 2.4.0 starts energy_mcp over stdio, negotiates 2025-11-25 (legacy) or 2026-07-28 (pinned), lists the five tools and calls list_meters with the seeded world's answer. | `test_typescript_client_lists_and_calls_a_tool` |
+| CONT-01 | high | mcpqa's contract checks fail a target whose tools/list shows an inputSchema that is not an object schema, or an inputSchema or outputSchema that is not valid JSON Schema (2020-12 unless it names a dialect), naming the tool and the problem; such a tool is left out of the fuzzing checks. | `test_schema_problems_are_named` |
+| CONT-02 | high | For every callable tool (read-only unless --allow-writes), schema-valid inputs (the smallest, every boundary value, then --contract-examples generated ones, deterministic, with strings harvested from the server's own results) get a result within the timeout, never a JSON-RPC error; a success of a tool with an outputSchema carries structuredContent valid against it; a failure is shrunk and names the tool and input. | `test_boundaries_are_valid_and_reach_every_edge`<br>`test_harvested_ids_are_used_where_they_fit` |
+| CONT-03 | high | For every callable tool, inputs its schema forbids (not an object, an unexpected property, a missing required property, each wrong type including number-like strings, outside minimum, maximum or maxLength, outside a pattern or enum), each confirmed invalid by jsonschema, get isError or -32602; an accepted one fails as a broken MUST. | `test_every_mutation_breaks_the_schema_and_the_usual_ones_are_there`<br>`test_a_value_the_schema_allows_is_not_called_a_mutation`<br>`test_bare_sdk_server_accepts_what_its_schema_forbids` |
+| CONT-04 | high | mcpqa's contract checks pass on energy_mcp over stdio and HTTP on both revisions; each contract check has a broken copy of energy_mcp, and each broken copy fails exactly its checks with its reason. | `test_clean_server_passes_over_stdio`<br>`test_clean_server_passes_over_http`<br>`test_contract_checks_catch_their_broken_copies`<br>`test_every_broken_copy_belongs_to_a_tested_suite` |
+| CONT-05 | medium | mcpqa's contract checks run against the official server-everything (pinned in interop/package.json) with its long-running tool as --slow-call and all pass on both revisions: the slow tool is left out, and -32021 (a client capability mcpqa doesn't declare) is a correct refusal, not a failure. | `test_server_everything_keeps_its_tool_contracts` |

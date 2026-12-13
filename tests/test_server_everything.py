@@ -1,5 +1,6 @@
 """PROTO-12: mcpqa runs against a server we didn't write, the official `server-everything`
-(pinned in `interop/package.json`), and each check ends exactly as recorded.
+(pinned in `interop/package.json`), and each check ends exactly as recorded. CONT-05: its
+contract checks all pass there.
 
 `interop/server-everything.expected.json` holds the outcome of every check on each revision.
 A failure must name the finding that explains it (`docs/findings.md`); a skip is "not
@@ -51,6 +52,20 @@ def test_server_everything_ends_as_recorded(tmp_path: Path) -> None:
         if entry["outcome"] == "skipped":
             assert report.messages[(key.partition("[")[0], key.partition("[")[2].rstrip("]"))].startswith(
                 "not applicable: "), key
+
+
+@pytest.mark.req("CONT-05")
+def test_server_everything_keeps_its_tool_contracts(tmp_path: Path) -> None:
+    """The contract checks on a server we didn't write: all pass, with no false alarm. Its slow
+    tool is named in --slow-call, so it is left out (CONT-D6); get-roots-list answers -32021 on
+    2026-07-28 because mcpqa declares no roots capability, which is a correct refusal."""
+    node = node_or_skip()
+    expected = json.loads(EXPECTED.read_text(encoding="utf-8"))
+    target = "stdio:" + json.dumps([node, str(SERVER / "dist" / "index.js"), "stdio"])
+    report = run_mcpqa(tmp_path, target, "--slow-call", json.dumps(expected["slow_call"]), "--contract-examples", "25",
+                       suite="contracts")
+    assert report.failed == set() and report.skipped == {}, report.output[-4000:]
+    assert len(report.outcomes) == 6, report.outcomes
 
 
 def test_ci_runs_this_with_node_and_no_skipping() -> None:
