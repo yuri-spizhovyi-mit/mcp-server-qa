@@ -250,3 +250,16 @@ Entry format:
   number-like string (`"7"`) is now one of the mutations.
 - Status: open in the SDK (F-02); `energy_mcp`'s guard refuses both. Pinned by
   `tests/test_contracts.py::test_bare_sdk_server_accepts_what_its_schema_forbids`.
+
+## F-24: Once on Windows CI, the HTTP server stopped answering during contract fuzzing (open)
+- Found by: `tests/test_contracts.py::test_clean_server_passes_over_http`, the first CI run of
+  PR #6 (windows-latest, Python 3.12.10).
+- Evidence: on 2026-07-28, after the 2025-11-25 run and part of the 2026-07-28 run had passed,
+  one `get_readings` call got no answer within 5 s, and so did every later call (`check_meter`,
+  `list_alerts`, the invalid-input check). Hypothesis then shrank against a stuck server, so
+  the report named `{"meter_id": "MTR-0001"}`, not the call that hung. Windows calls took
+  about 80 ms each, against 6 ms on Linux. Not reproduced: three later Windows runs of the
+  same commit's code passed, and 3000 calls in a loop on Linux passed.
+- Status: open, cause unknown. Since then the contract checks stop at the first call that
+  gets no answer and name its input, and the test prints the server's log, so the next
+  occurrence says which call hung and what the server logged.
