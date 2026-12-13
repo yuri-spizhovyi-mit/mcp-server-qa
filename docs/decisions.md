@@ -338,3 +338,51 @@ Entry format:
   capability. Neither breaks a contract; reporting them would be false alarms. The person
   running `mcpqa` already declares the slow call for the cancellation checks.
 - Held by: `tests/test_server_everything.py::test_server_everything_keeps_its_tool_contracts`
+
+## CONT-D7: A surface snapshot is taken per revision
+- Decision: `mcpqa snapshot` opens a session on each revision (both by default, or
+  `--protocol-version`) and records each surface on its own; `mcpqa diff` compares revision by
+  revision. A revision the server stops serving is breaking, a new one compatible.
+- Why: a server's surface can depend on the revision. `server-everything` 2.4.1 lists 9 tools
+  only on 2026-07-28 (sampling, elicitation and roots demos, which need what that revision
+  adds) and 2 only on 2025-11-25. One merged list would hide that.
+- Held by: `tests/test_server_everything.py::test_server_everything_surface_differs_by_revision`
+
+## CONT-D8: Schemas are compared by what they accept, and inputs and outputs in opposite directions
+- Decision: each schema change is classified as narrowing (some value accepted before is now
+  refused), widening (the reverse), or unknown. For an `inputSchema` narrowing is breaking and
+  widening compatible; for an `outputSchema` it is the other way round. A property added or
+  removed is compared with what `additionalProperties` allowed for it, so adding an optional
+  property to a closed schema (`additionalProperties: false`, as `energy_mcp` publishes) widens
+  it, and adding one to an open schema narrows it (`{"site": 7}` was accepted before). Local
+  `$ref`s are inlined first, so a change inside a definition is seen where it is used.
+- Why: "can an old client still work?" is the only question a compatibility rule answers. A
+  client writes inputs and reads outputs, so the same change has opposite effects on each side.
+- Held by: `tests/test_compat.py::test_each_schema_rule`,
+  `tests/test_compat.py::test_input_and_output_schemas_are_judged_in_opposite_directions`
+
+## CONT-D9: What the rules can't place needs review, and so does any description
+- Decision: a changed `pattern`, `anyOf`/`oneOf`/`allOf`, `format`, `default`, an unknown or
+  vendor keyword (`x-mcp-header`), an unknown tool field and a changed resource `mimeType` all
+  need review; so does any changed description, of a tool, prompt, resource or property.
+  Annotations that move to the risky side (`readOnlyHint` true to false, `destructiveHint` to
+  true, `idempotentHint` true to false, `openWorldHint` to true, with the spec's defaults)
+  need review; moving to the safe side, and titles, are compatible.
+- Why: a rule `mcpqa` doesn't know is never reported as compatible. Whether one regex accepts
+  more than another can't be decided by these rules. A description is what the model reads: a
+  changed one can change what an agent does with no schema change at all (M5 tests that
+  attack). `--fail-on needs-review` turns all of these into failures for a strict pipeline.
+- Held by: `tests/test_compat.py::test_each_schema_rule`,
+  `tests/test_compat.py::test_hints_moving_to_the_risky_side_need_review`,
+  `tests/test_surface_diff.py::test_fail_on_needs_review_also_fails_a_description_only_change`
+
+## CONT-D10: energy_mcp's surface is committed, and v2 is a second surface, not a broken copy
+- Decision: `docs/surface/energy_mcp.json` and `docs/surface/energy_mcp-v2.json` are committed
+  snapshots, and a test requires them to equal the live server byte for byte. `--surface v2` is
+  a working server with planted changes (`V2_CHANGES` in `server.py`) that passes the contract
+  checks; it is served on stdio only and can't be combined with `--variant`.
+- Why: a committed snapshot makes a surface change visible in review, with `mcpqa diff` saying
+  how serious it is. v2 shows each rule on a real server rather than on hand-written JSON.
+- Held by: `tests/test_surface_diff.py::test_committed_surface_is_what_the_server_serves`,
+  `tests/test_surface_diff.py::test_v2_keeps_its_own_contracts`
+

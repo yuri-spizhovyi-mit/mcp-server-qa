@@ -55,3 +55,25 @@ class MeterCheck(BaseModel):
     peak_kwh: float
     open_alerts: int
     status: Literal["ok", "attention"]  # attention: an open alert or a zero hour
+
+
+# --- surface v2 only (`--surface v2`): the planted changes `mcpqa diff` must classify (CONT-08) ---
+
+# v2 drops `unit` (breaking for a client that reads it) and adds `timezone` (compatible). A comment,
+# not a docstring: pydantic publishes a docstring as the outputSchema's description (F-25).
+class ReadingPageV2(BaseModel):
+    meter_id: str
+    timezone: Literal["UTC"] = "UTC"
+    readings: list[Reading]
+    next_cursor: str | None = None
+
+
+class Tariff(BaseModel):
+    name: Literal["day", "night"]
+    starts: str  # "07:00"
+    ends: str
+    rate_per_kwh: float  # invented prices, no currency
+
+
+class TariffList(BaseModel):
+    tariffs: list[Tariff]

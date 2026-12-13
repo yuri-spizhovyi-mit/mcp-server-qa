@@ -5,7 +5,7 @@ hand. CI fails if a requirement has no test, a test cites an unknown requirement
 this file is stale (ENV-04). Full test lists: [`rtm.csv`](rtm.csv). The requirements:
 [`requirements.csv`](requirements.csv).
 
-**41 requirements, 41 traced: 170 requirement-test links.**
+**45 requirements, 45 traced: 197 requirement-test links.**
 
 | Area | Requirements | Links | High-risk |
 |---|---|---|---|
@@ -13,7 +13,7 @@ this file is stale (ENV-04). Full test lists: [`rtm.csv`](rtm.csv). The requirem
 | Server | 9 | 44 | 5 |
 | Auth | 9 | 49 | 7 |
 | Protocol | 13 | 46 | 9 |
-| Contracts | 5 | 11 | 4 |
+| Contracts | 9 | 38 | 7 |
 
 | ID | Risk | Requirement | Tests |
 |---|---|---|---|
@@ -58,3 +58,7 @@ this file is stale (ENV-04). Full test lists: [`rtm.csv`](rtm.csv). The requirem
 | CONT-03 | high | For every callable tool, inputs its schema forbids (not an object, an unexpected property, a missing required property, each wrong type including number-like strings, outside minimum, maximum or maxLength, outside a pattern or enum), each confirmed invalid by jsonschema, get isError or -32602; an accepted one fails as a broken MUST. | `test_every_mutation_breaks_the_schema_and_the_usual_ones_are_there`<br>`test_a_value_the_schema_allows_is_not_called_a_mutation`<br>`test_bare_sdk_server_accepts_what_its_schema_forbids` |
 | CONT-04 | high | mcpqa's contract checks pass on energy_mcp over stdio and HTTP on both revisions; each contract check has a broken copy of energy_mcp, and each broken copy fails exactly its checks with its reason. | `test_clean_server_passes_over_stdio`<br>`test_clean_server_passes_over_http`<br>`test_contract_checks_catch_their_broken_copies`<br>`test_every_broken_copy_belongs_to_a_tested_suite` |
 | CONT-05 | medium | mcpqa's contract checks run against the official server-everything (pinned in interop/package.json) with its long-running tool as --slow-call and all pass on both revisions: the slow tool is left out, and -32021 (a client capability mcpqa doesn't declare) is a correct refusal, not a failure. | `test_server_everything_keeps_its_tool_contracts` |
+| CONT-06 | high | mcpqa snapshot records a server's surface on each revision it serves: every tool (title, description with its SHA-256, annotations, inputSchema, outputSchema, other fields), static resource, resource template and prompt (with its arguments), on every page of each list, without icons or _meta; it is written with sorted keys, so the same surface gives the same bytes and the same snapshot over stdio and HTTP. | `test_server_everything_surface_differs_by_revision`<br>`test_snapshot_holds_every_kind_on_both_revisions`<br>`test_the_same_surface_gives_the_same_bytes`<br>`test_snapshot_over_http_equals_the_one_over_stdio`<br>`test_snapshot_follows_pagination`<br>`test_snapshot_of_a_server_that_is_not_there_is_a_usage_error` |
+| CONT-07 | high | mcpqa diff classifies every change between two snapshots as breaking, needs review or compatible by the rules in docs/compatibility.md, naming the revision, entry, path and rule: a schema change that narrows an input or widens an output is breaking, the reverse is compatible, a change the rules can't place (a changed pattern, anyOf, an unknown keyword, a default) needs review, and so does any changed description; each schema rule agrees with an oracle that searches for a value one schema accepts and the other refuses. It exits 1 when a change is at or above --fail-on (default breaking), 2 on a usage error. | `test_each_schema_rule`<br>`test_the_oracle_agrees_with_each_schema_rule`<br>`test_input_and_output_schemas_are_judged_in_opposite_directions`<br>`test_a_change_inside_a_definition_is_seen_where_it_is_used`<br>`test_a_recursive_definition_is_left_as_a_ref`<br>`test_output_schema_added_and_removed`<br>`test_hints_moving_to_the_risky_side_need_review`<br>`test_descriptions_need_review_titles_do_not`<br>`test_an_unknown_tool_field_needs_review`<br>`test_entries_and_revisions_added_and_removed`<br>`test_prompt_argument_rules`<br>`test_resource_mime_type_needs_review`<br>`test_the_report_lists_a_change_once_with_all_its_revisions`<br>`test_exit_codes_follow_fail_on`<br>`test_a_file_that_is_not_a_snapshot_is_a_usage_error` |
+| CONT-08 | high | energy_mcp --surface v2 (stdio only, never with a broken copy) serves a changed surface with every kind of planted change; mcpqa diff of v1 against v2 reports exactly the changes in V2_CHANGES on both revisions, no more and no fewer; v2's planted input changes agree with the oracle, and v2 passes the contract checks. | `test_diff_of_v1_and_v2_is_exactly_the_planted_changes`<br>`test_the_planted_input_changes_are_confirmed_by_the_oracle`<br>`test_v2_keeps_its_own_contracts`<br>`test_fail_on_needs_review_also_fails_a_description_only_change`<br>`test_v2_is_served_on_stdio_only_and_never_broken` |
+| CONT-09 | medium | docs/surface/energy_mcp.json and docs/surface/energy_mcp-v2.json are byte for byte what mcpqa snapshot gives for each surface, so a change to energy_mcp's surface shows up in the PR as a diff of these files. | `test_committed_surface_is_what_the_server_serves` |
