@@ -42,10 +42,12 @@ def test_clean_server_passes_over_stdio(clean: McpqaReport) -> None:
 
 @pytest.mark.req("CONT-04")
 def test_clean_server_passes_over_http(tmp_path: Path) -> None:
-    with authenticated_http_server(tmp_path, "--rate-limit", "10000", "--check-step-seconds", "0") as (url, token):
+    log = tmp_path / "server.log"
+    with authenticated_http_server(tmp_path, "--rate-limit", "10000", "--check-step-seconds", "0", log=log) as (url, token):
         report = run_mcpqa(tmp_path / "run", url, "--token-env", "MCPQA_TOKEN", *EXAMPLES,
                            env={"MCPQA_TOKEN": token}, suite="contracts")
-    assert report.failed == set(), report.output[-3000:]
+    server_log = log.read_text(encoding="utf-8", errors="replace")
+    assert report.failed == set(), report.output[-3000:] + "\n--- server log ---\n" + server_log[-4000:]
     assert report.passed == CATCHABLE and report.skipped == {}
 
 

@@ -31,6 +31,9 @@ from mcpqa.protocol import Session
 from mcpqa.tools import is_read_only, listed_tools
 
 _HARVESTED: dict[int, list[str]] = {}  # per session: the server's own strings, gathered once
+# Per session: the first call that got no answer. After it nothing more is sent, so the report
+# names the input that hung, not whatever Hypothesis shrank to against a server that had stopped.
+_SILENT: dict[int, str] = {}
 # 2026-07-28: the call needs a client capability mcpqa doesn't declare (it declares none). A
 # correct refusal that says nothing about the tool's input contract, so it passes both checks.
 NEEDS_CLIENT_CAPABILITY = -32021
@@ -66,9 +69,12 @@ def _callable_tools(session: Session, allow_writes: bool, slow_call: dict[str, A
 
 
 def _call(session: Session, name: str, args: Any) -> dict[str, Any]:
+    if id(session) in _SILENT:
+        raise AssertionError(f"not sent: the server stopped answering at {_SILENT[id(session)]}")
     try:
         reply = session.request("tools/call", {"name": name, "arguments": args})
     except TimeoutError as error:
+        _SILENT[id(session)] = f"{name} {_shown(args)}"
         raise AssertionError(f"{name}: no answer to {_shown(args)}: {error} (if {name} is slow by design, "
                              "name it in --slow-call and the contract checks leave it out)") from None
     assert isinstance(reply.message, dict), f"{name}: HTTP {reply.status} without a JSON-RPC answer to {_shown(args)}"
