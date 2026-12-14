@@ -339,6 +339,7 @@ Entry format:
 - Status: open by design, and the reason the per-alert scope exists. The server can't tell an
   obeyed injection from a real request (SEC-D7); a client should hand an agent the narrowest
   token for its task. M6 measures how often a real model follows the note.
+  Update 2026-12-14: no real model was measured (AGT-D8), so that rate is unknown.
 
 ## F-33: An acknowledgement's time came from the wall clock, so a replay drifted
 - Found by: the first replay of a cassette recorded through the fake Ollama, M6a (a bug in the

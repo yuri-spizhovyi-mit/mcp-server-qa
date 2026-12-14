@@ -316,3 +316,15 @@ def test_the_report_says_what_was_measured(recorded: Path, tmp_path: Path) -> No
     drop = smallest_detectable_drop(stats["v1"]["success"] / 20, 20, 20)
     assert f"is **{math.ceil(round(drop * 100, 6))} percentage points**" in text
     assert text.endswith("\n") and "\r" not in text
+
+
+@pytest.mark.req("AGT-06")
+def test_a_report_from_the_fake_model_says_it_measures_no_model(recorded: Path) -> None:
+    """No real model is measured (AGT-D8), so fake numbers must never pass for a measurement."""
+    head, runs = cassette.read(recorded)
+    assert cassette.synthetic(head)
+    assert render(head, runs).startswith("# Agent runs by tool surface\n\n> **Not a model measurement.**")
+    real = {**head, "provider": {**head["provider"], "model": "some-model:8b", "ollama": "0.13.0"}}
+    assert not cassette.synthetic(real)
+    text = render(real, runs)
+    assert "Not a model measurement" not in text and text.startswith("# Agent runs by tool surface\n\n- Model: some-model:8b")

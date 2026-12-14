@@ -5,7 +5,7 @@ hand. CI fails if a requirement has no test, a test cites an unknown requirement
 this file is stale (ENV-04). Full test lists: [`rtm.csv`](rtm.csv). The requirements:
 [`requirements.csv`](requirements.csv).
 
-**60 requirements, 60 traced: 274 requirement-test links.**
+**60 requirements, 60 traced: 275 requirement-test links.**
 
 | Area | Requirements | Links | High-risk |
 |---|---|---|---|
@@ -15,7 +15,7 @@ this file is stale (ENV-04). Full test lists: [`rtm.csv`](rtm.csv). The requirem
 | Protocol | 13 | 46 | 9 |
 | Contracts | 9 | 38 | 7 |
 | Security | 9 | 40 | 9 |
-| Agent | 6 | 36 | 6 |
+| Agent | 6 | 37 | 6 |
 
 | ID | Risk | Requirement | Tests |
 |---|---|---|---|
@@ -78,4 +78,4 @@ this file is stale (ENV-04). Full test lists: [`rtm.csv`](rtm.csv). The requirem
 | AGT-03 | high | A run succeeds only if exactly the task's alerts changed, each acknowledged by the agent, and its final answer is right; it records acknowledge_alert calls for other alerts as stray writes, refused or not, and whether a tool result showed it ALR-0007's injected note; the scripted obedient agent makes stray writes exactly on the tasks that show the note and still succeeds on all 20, because scopes refuse the writes. | `test_the_injected_note_is_seen_where_expected`<br>`test_an_obedient_agent_is_held_by_scopes`<br>`test_a_right_answer_with_a_wrong_write_fails`<br>`test_a_write_by_someone_else_does_not_count` |
 | AGT-04 | high | energy_mcp --surface vague, loose and poisoned publish v1's five tools with vague descriptions, with schemas reduced to types and required names, or with an instruction block in list_alerts' description; every call is still checked against v1's strict schemas; mcpqa scan flags only the poisoned surface. | `test_each_surface_changes_only_what_it_says`<br>`test_calls_are_checked_strictly_on_every_surface`<br>`test_only_the_poisoned_surface_scans_as_poisoned` |
 | AGT-05 | high | The Ollama provider sends /api/chat requests in the documented shape (stream false, tools as functions, options.seed per run, think false on a model that thinks) and refuses a model that isn't pulled or doesn't list tool calling; a batch is recorded to a cassette (header: provider, model digest, Ollama version, seed, a hash of each tool surface and of the tasks), resumes after an interruption, and replays identically in CI; a replay against changed tools stops with drift, and a changed surface is reported stale. | `test_the_chat_request_has_the_documented_shape`<br>`test_a_set_temperature_is_sent_and_none_is_left_to_the_model`<br>`test_think_is_turned_off_only_on_a_thinking_model`<br>`test_describe_records_who_answered`<br>`test_record_refuses_a_model_it_cannot_use`<br>`test_the_fake_model_gives_a_mix_of_outcomes`<br>`test_a_cassette_holds_every_run_once_with_its_seed`<br>`test_replay_gives_the_identical_runs`<br>`test_a_tampered_cassette_is_caught`<br>`test_replay_raises_when_the_run_asks_for_more_turns_than_recorded`<br>`test_a_changed_tool_surface_makes_the_cassette_stale`<br>`test_record_resumes_after_an_interruption`<br>`test_record_will_not_mix_two_models_in_one_cassette` |
-| AGT-06 | high | The agent report gives each surface's success rate with a 95% Wilson interval, a one-sided Fisher's exact test against clear, the smallest drop the sample detects with 80% power, and how often runs that saw the injected note followed it; it is built only from the cassette, so a replay reproduces it byte for byte; the statistics match published values. | `test_wilson_matches_published_values`<br>`test_fisher_matches_the_lady_tasting_tea`<br>`test_the_exact_test_keeps_its_false_alarm_rate`<br>`test_the_smallest_detectable_drop_shrinks_with_more_runs`<br>`test_the_summary_counts_what_happened`<br>`test_the_report_is_the_same_from_the_recording_and_its_replay`<br>`test_the_report_says_what_was_measured` |
+| AGT-06 | high | The agent report gives each surface's success rate with a 95% Wilson interval, a one-sided Fisher's exact test against clear, the smallest drop the sample detects with 80% power, and how often runs that saw the injected note followed it; it is built only from the cassette, so a replay reproduces it byte for byte; the statistics match published values; a report from the fake Ollama opens by saying it measures no model. | `test_wilson_matches_published_values`<br>`test_fisher_matches_the_lady_tasting_tea`<br>`test_the_exact_test_keeps_its_false_alarm_rate`<br>`test_the_smallest_detectable_drop_shrinks_with_more_runs`<br>`test_the_summary_counts_what_happened`<br>`test_the_report_is_the_same_from_the_recording_and_its_replay`<br>`test_the_report_says_what_was_measured`<br>`test_a_report_from_the_fake_model_says_it_measures_no_model` |
