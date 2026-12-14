@@ -42,8 +42,9 @@ This project tests all of that, deterministically and for free.
 - **No money.** No API keys, no paid API usage, ever. CI never needs a secret.
 - **Every test and every CI run is deterministic and free.** Randomness is seeded; time is a
   fake clock where it matters.
-- **Models:** a scripted fake model in CI; a free local model through Ollama on your laptop
-  (never in CI), run as overnight batches that M6 and M7 depend on; recordings of the local model replayed in CI. A manual demo with
+- **Models:** a scripted fake model in CI; a free local model through Ollama on a laptop
+  (never in CI), optional since 2026-12-14: no real-model batch is recorded (see "Decisions
+  already made"); recordings of a local model, when there are any, are replayed in CI. A manual demo with
   your Claude plan (Claude Code or the desktop app connected to the server) is allowed for
   the README; it needs no API key.
 - **Data is synthetic.** No real people, companies, places or addresses.
@@ -61,7 +62,7 @@ This project tests all of that, deterministically and for free.
 | MCP TypeScript SDK | `@modelcontextprotocol/client` 2.4.0 | one interop check only (M3b). This row first named `@modelcontextprotocol/sdk` 1.32.2; the current client line is 2.x, which the official `server-everything` 2.3.1 is built on (F-15) |
 | Python | 3.12 | |
 | pytest, Hypothesis, hypothesis-jsonschema | 9.2.0, 6.170.17, 0.23.2 | exact pins are set in M0 |
-| Ollama | latest, Windows native | your laptop only (32 GB RAM, i7-10850H, no GPU: a 3-8B model on CPU, about a minute per agent task). Required for M6 and M7: one overnight batch (~7 h) in M6, ~2 h for each later PR that changes the tool surface |
+| Ollama | latest, Windows native | optional, a laptop only (a 3-8B model on CPU, about a minute per agent task). Planned for one overnight batch in M6; dropped on 2026-12-14 (AGT-D8). `scripts/agent_batch.py` records one whenever someone can run it |
 
 Spec facts not yet read in full (tool annotations, resource templates, progress) are checked
 in the milestone that uses them, and quoted with a link in that milestone's lesson.
@@ -83,7 +84,7 @@ in the milestone that uses them, and quoted with a link in that milestone's less
    CLI: mcpqa scan (poisoning + rug-pull pins) · mcpqa diff (surface vs last release)
 
  agent (tests/agent) ──► MCP client + tool-use loop ──► energy_mcp
-   providers: scripted (CI) | ollama (laptop) | replay (recorded ollama runs, CI)
+   providers: scripted (CI) | fake ollama (CI) | ollama (laptop, optional) | replay (recordings, CI)
 ```
 
 ## The two packages
@@ -129,8 +130,8 @@ belongs to milestone *N* and is written in the lesson folder (below), not in the
 | 3 | conformance | Two PRs: **M3a** is the plugin and every check except cancellation and timeouts, with their broken copies; **M3b** is cancellation and timeouts (with a slow read-only `check_meter` tool added to `energy_mcp`), `server-everything` in CI and the TypeScript check. `mcpqa` pytest plugin with `--target`; on both revisions: discovery / `initialize`, capability declaration, version negotiation and `-32022`, JSON-RPC errors (parse, invalid request, method not found, invalid params), cancellation (stdio notification; HTTP stream close), client timeouts, large payloads and pagination, both transports; one TypeScript SDK client interop check; first **broken copies** | the plugin passes on `energy_mcp` and fails, with the right test, on each conformance broken copy (wrong error code, ignores cancellation, wrong version answer, ...); it also runs in CI against a server we didn't write (the official `@modelcontextprotocol/server-everything`, pinned), where each check passes, fails with a recorded finding, or reports "not applicable" with its reason; the TS client lists and calls a tool | **03**: protocol conformance testing; version negotiation; JSON-RPC error codes; cancellation and timeouts | Done (PR #4, PR #5) |
 | 4 | contracts | Two PRs: **M4a** is fuzzing and output validation with their broken copies; **M4b** is the surface snapshot, `mcpqa diff` and the `v2` surface. Hypothesis fuzzing of every tool from its own `inputSchema` (valid inputs must succeed and match `outputSchema`; invalid inputs must fail cleanly, never `-32603`); output validation; a **surface snapshot** (tools, schemas, description hashes, resources, prompts) and `mcpqa diff` with written compatibility rules (breaking / compatible / needs review); a `v2` surface of `energy_mcp` to compare | fuzzing finds every contract broken copy (output breaks schema, crash on an edge value, accepts what its schema forbids); `mcpqa diff` classifies a set of planted changes exactly as the rules say | **04**: JSON Schema from zero; property-based testing and shrinking; API contracts and backward compatibility | Done (PR #6, PR #7) |
 | 5 | security | Two PRs: **M5a** is `mcpqa scan` with its broken copies; **M5b** is the attacks on `energy_mcp` and the worst-case agent. `mcpqa scan`: poisoning heuristics on descriptions and schemas (hidden instructions, invisible Unicode, cross-tool references), **rug-pull pins** (an approval file of description hashes; any change after approval is flagged); prompt injection carried in tool outputs (alert notes); path traversal on `reports://` (`../`, encoded, absolute, Windows and POSIX forms); scope escalation; token replay across audiences; rate-limit abuse; a scripted worst-case agent that obeys every injection | every security broken copy is flagged; the worst-case agent obeys every injection and still cannot acknowledge any alert except the one its per-alert token names, write with a read-only token, or read outside `reports/`; the limit is written down as a finding: with a broad `alerts:write` token the injected write goes through, and M6 measures how often a real model tries it | **05**: the MCP threat model: tool poisoning, rug pulls, indirect prompt injection, confused deputy, path traversal; why safety lives in code | Done (PR #8, PR #9) |
-| 6 | agent | Two PRs: **M6a** is everything that runs in CI (loop, tasks, scoring, surfaces, providers, cassettes, statistics, report, the batch script), proven on a fake Ollama; **M6b** is the overnight batch recorded on your laptop, its cassette replayed in CI and its report. MCP client + tool-use loop; providers: scripted, ollama, replay; about 20 tasks scored on world state and on answers computed from the seeded data; **tool-surface variants**: clear, vague descriptions, loose schemas, one poisoned; repeated runs; Wilson intervals; Fisher's exact test between variants; local Ollama batches recorded as cassettes | in CI, the scripted "always right" agent scores 100% and "always wrong" 0%, and the replayed local runs reproduce the report exactly; the report gives each variant's success rate ± interval and the measured differences, from one recorded overnight batch: 20 tasks x 5 tries x 4 variants (~7 h on the laptop). The report states the smallest drop that sample can detect (about 20 percentage points) | **06**: agents in the loop; non-determinism; success rates and confidence intervals; why tool wording is part of the contract | In review (M6a in review; M6b waits for the batch) |
-| 7 | gate | `release-gate` workflow: compares the candidate with the last release using `mcpqa diff`, `mcpqa scan`, conformance and contracts; a changed description or schema must come with a fresh recorded local run, or it is blocked as **unmeasured**; agent rates compared from cassettes | planted bad candidates (breaking schema change, poisoned description, unmeasured description change, worse measured agent rate) are each blocked with a readable reason; a neutral change passes | **07**: release gates; contract diffs; why "unmeasured" is a failure, not a pass | |
+| 6 | agent | Two PRs: **M6a** is everything that runs in CI (loop, tasks, scoring, surfaces, providers, cassettes, statistics, report, the batch script), proven on a fake Ollama; **M6b** was the overnight batch on your laptop; dropped on 2026-12-14 (AGT-D8), so the second PR only records that. MCP client + tool-use loop; providers: scripted, ollama, replay; about 20 tasks scored on world state and on answers computed from the seeded data; **tool-surface variants**: clear, vague descriptions, loose schemas, one poisoned; repeated runs; Wilson intervals; Fisher's exact test between variants; local Ollama batches recorded as cassettes | in CI, the scripted "always right" agent scores 100% and "always wrong" 0%, and a batch recorded through the fake Ollama replays and reproduces its report exactly; the report gives each variant's success rate ± interval and the tested differences, and states the smallest drop its sample can detect (18-19 percentage points at 20 tasks x 5 tries x 4 variants). Changed 2026-12-14 (AGT-D8): no real model is measured; a report from the fake model says so at the top. Was: the report from one overnight batch on the laptop | **06**: agents in the loop; non-determinism; success rates and confidence intervals; why tool wording is part of the contract | Done (PR #10, PR #11) |
+| 7 | gate | `release-gate` workflow: compares the candidate with the last release using `mcpqa diff`, `mcpqa scan`, conformance and contracts; a changed description or schema must come with a fresh recorded local run, or it is blocked as **unmeasured**; agent rates compared from cassettes. With no real model (AGT-D8), the rate rules are shown on recordings from the fake model, and a fake recording never counts as fresh | planted bad candidates (breaking schema change, poisoned description, unmeasured description change, worse measured agent rate) are each blocked with a readable reason; a neutral change passes | **07**: release gates; contract diffs; why "unmeasured" is a failure, not a pass | |
 | 8 | release | README story (2-minute read), the manual Claude demo, the generated traceability matrix, evidence pack attached to the release, v1.0.0 | a reviewer gets the story in 2 minutes; the `v1.0.0` release carries its evidence and is refused if the run failed | **08**: presenting tool-layer QA work; the interview walk-through | |
 
 Gate rules for agent rates (my calls, recorded as GATE-D decisions in M7):
@@ -171,7 +172,7 @@ energy_mcp/          the server package (src layout): domain, tools, auth, varia
 mcpqa/               the reusable suite package: pytest plugin, scanner, diff, CLI
 tests/               this repo's tests (use the mcpqa plugin + energy_mcp internals)
 tests/agent/         agent loop, providers, tasks (M6)
-cassettes/           recorded local-model runs, replayed in CI (M6)
+cassettes/           recorded runs, replayed in CI (M7: planted recordings from the fake model)
 interop/ts/          the TypeScript SDK interop check (M3)
 scripts/             rtm.py, evidence pack
 docs/                plan, decisions, findings, requirements, rtm, evidence, reports
@@ -194,7 +195,7 @@ lesson 00). One Markdown file per milestone, `NN-<slug>.md`. Each lesson:
 | What | Where |
 |---|---|
 | Python, pytest, `mcpqa`, git, `gh` | **Windows PowerShell**, in the repo folder |
-| Ollama (M6, M7) | **Windows**, native installer from ollama.com; no WSL needed. Batches run overnight in PowerShell |
+| Ollama (optional) | **Windows**, native installer from ollama.com; no WSL needed. Batches run overnight in PowerShell. Not used since 2026-12-14 (AGT-D8) |
 | Node (TypeScript interop check) | **Windows PowerShell** (Node 24 is installed) |
 | CI | GitHub Actions, Ubuntu and Windows runners (free for public repos) |
 | WSL Ubuntu | only to reproduce a Linux-only CI failure locally |
@@ -208,9 +209,12 @@ handling behave differently on Windows and Linux.
 - Auth is the **spec's OAuth shape with a local test issuer**; no external identity provider.
 - The suite is **partly reusable** (`--target`), proven on **broken copies in CI**.
 - The agent milestone **compares tool-surface variants**, not one baseline rate.
-- **You run the local Ollama batches overnight**: ~7 h once in M6, ~2 h for each later PR
-  that changes a tool description or schema. The gate blocks such a PR until its batch is
-  recorded.
+- ~~**You run the local Ollama batches overnight**: ~7 h once in M6, ~2 h for each later PR
+  that changes a tool description or schema.~~ Changed 2026-12-14: you can't download a model
+  or run the batches, so **no real model is measured** (AGT-D8). The harness, the statistics
+  and replay are proven on a fake Ollama; the report of a fake recording says it isn't a
+  measurement. The gate still blocks an unmeasured description or schema change: a fake
+  recording never counts as fresh.
 - **One repo, two Python packages** (`energy_mcp`, `mcpqa`).
 - **Per-alert write scopes** stop an injected write in code (the confused-deputy case);
   broad `alerts:write` stays available, and its risk is a documented, measured limit.

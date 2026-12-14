@@ -16,8 +16,9 @@ Portfolio and learning project. Roadmap, milestones and definition of done:
 - **Every test and CI run is deterministic and free.** Seed randomness; use a fake clock for
   time-dependent behaviour (rate limits, token expiry, timeouts where possible).
 - **Models:** the scripted provider in CI; Ollama only on the developer's laptop, never in CI;
-  recorded Ollama runs (cassettes) are replayed in CI. A manual Claude demo (Claude Code or the
-  desktop app, no API key) is allowed for the README.
+  recorded Ollama runs (cassettes) are replayed in CI. No real-model batch is recorded (AGT-D8):
+  never present numbers from the fake Ollama as a measurement of a model. A manual Claude demo
+  (Claude Code or the desktop app, no API key) is allowed for the README.
 - **Data is synthetic.** No real people, companies, places or addresses.
 - **Don't guess the SDK.** The MCP Python SDK is v2 (`MCPServer`, `Client`, `mcp-types`).
   Check its docs (https://py.sdk.modelcontextprotocol.io/) and the spec

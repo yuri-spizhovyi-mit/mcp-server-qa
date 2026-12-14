@@ -47,6 +47,12 @@ def tasks_sha256() -> str:
     return _sha([[t.id, t.prompt, sorted(t.targets), t.answer and [t.answer.kind, t.answer.value]] for t in TASKS])
 
 
+def synthetic(head: dict[str, Any]) -> bool:
+    """A recording from the fake Ollama (its version ends in "-fake"): it shows the harness and
+    measures no model (AGT-D8). The report says so, and the gate never counts it as fresh."""
+    return str((head.get("provider") or {}).get("ollama") or "").endswith("-fake")
+
+
 def header(provider: dict[str, Any], base_seed: int, surfaces: list[str]) -> dict[str, Any]:
     return {"cassette": FORMAT, "provider": provider, "base_seed": base_seed, "max_turns": MAX_TURNS,
             "surfaces": {s: surface_sha256(s) for s in surfaces}, "tasks_sha256": tasks_sha256()}

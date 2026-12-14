@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
+from agent.cassette import synthetic
 from agent.loop import Run
 from agent.stats import fisher_worse, smallest_detectable_drop, wilson
 from agent.tasks import TASKS
@@ -52,6 +53,10 @@ def render(head: dict[str, Any], runs: list[Run]) -> str:
     lines = [
         "# Agent runs by tool surface",
         "",
+        *(["> **Not a model measurement.** These runs come from the scripted fake model in "
+           "`tests/fake_ollama.py`. They show what the harness, the statistics and the report do; "
+           "they say nothing about how any language model uses these tools.", ""]
+          if synthetic(head) else []),
         f"- Model: {provider.get('model')} ({provider.get('provider')}"
         + (f", digest {str(provider.get('digest'))[:12]}, Ollama {provider.get('ollama')}" if provider.get("digest") else "")
         + (f", {provider.get('parameter_size')} {provider.get('quantization')}" if provider.get("parameter_size") else "")

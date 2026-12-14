@@ -537,3 +537,19 @@ Entry format:
   in the report is cheaper and more honest than a method a reader can't check.
 - Held by: `tests/test_agent_ollama.py::test_the_smallest_detectable_drop_shrinks_with_more_runs`,
   `tests/test_agent_ollama.py::test_the_report_says_what_was_measured`
+
+## AGT-D8: M6 closes without a real model; fake recordings say so
+- Decision: decided with the owner on 2026-12-14. No real-model batch is recorded: the owner
+  can't download a model or run the overnight batch, and the cloud session can't reach a model
+  registry. M6 is done with everything proven on the fake Ollama. A cassette whose Ollama version
+  ends in "-fake" is **synthetic**: its report opens with "Not a model measurement", and the M7
+  gate never counts it as a fresh recording of a changed surface.
+- Why: the fake model's rates are set by its script (seed % 4, seed % 5), not by the tools, so a
+  number from it read as a measurement would be invented evidence. Labelling it in the report
+  itself, not only in the docs, keeps the label with any copy of the numbers. What remains
+  measured is the harness: scoring, replay, drift, statistics. How often a real model follows
+  the injected note (F-32) stays unmeasured, and the README says so.
+- What it costs: the question M6 was for (does tool wording change a model's success rate?) is
+  not answered by this repo. `scripts/agent_batch.py record` answers it for anyone who can run
+  Ollama, and its report has no banner then.
+- Held by: `tests/test_agent_ollama.py::test_a_report_from_the_fake_model_says_it_measures_no_model`

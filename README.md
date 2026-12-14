@@ -125,9 +125,10 @@ How well does a model do a job through these tools, and how much worse does it g
 
 - **Score the world, not the words.** A run succeeds only if exactly the right alerts changed, by the agent, and its last `ANSWER:` line is right. Each task gets only the scopes it needs, so a model that obeys ALR-0007's injected note is refused, and the attempt is counted.
 - **Rates, not anecdotes.** The report gives each surface's success rate with a 95% Wilson interval, a one-sided Fisher's exact test against clear, and the smallest drop the sample could have detected.
-- **Free and deterministic.** CI uses scripted agents (always right: 20/20; always wrong: 0/20) and a fake Ollama. Real runs come from a local model through Ollama on a laptop, recorded as cassettes that CI replays: a changed tool result stops the replay with drift, a changed surface marks the cassette stale.
+- **No real model has been measured yet.** Everything above is proven with scripted agents and a fake Ollama, whose rates are set by its script; a report built from it opens with "Not a model measurement". Whether tool wording changes a real model's success rate is the open question this harness is built to answer (decision AGT-D8).
+- **Free and deterministic.** CI uses scripted agents (always right: 20/20; always wrong: 0/20) and a fake Ollama. Real runs would come from a local model through Ollama on a laptop, recorded as cassettes that CI replays: a changed tool result stops the replay with drift, a changed surface marks the cassette stale.
 
-Record, replay and report (Windows PowerShell, in the repo folder, venv active; Ollama running):
+To measure a model yourself (Windows PowerShell, in the repo folder, venv active; Ollama running, with a model that lists `tools` in `ollama show`):
 
 ```powershell
 python scripts/agent_batch.py record --model qwen3:8b --out cassettes/qwen3-8b.jsonl
