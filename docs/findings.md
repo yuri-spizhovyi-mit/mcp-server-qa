@@ -350,3 +350,33 @@ Entry format:
 - Status: fixed. The agent loop gives the server a fixed clock (AGT-D1), and the tests check the
   time a write carries. It is the replay check doing its job: a cassette is only worth keeping if
   a changed tool result stops it.
+
+## F-34: The "loose" surface narrowed optional arguments (a bug in the M6 harness)
+- Found by: the release gate's planted candidates, M7: `--surface loose` failed the contract
+  checks (`test_invalid_inputs_are_refused`).
+- Evidence: `_loosened` turned pydantic's optional `anyOf [X, null]` into `X`, so the published
+  schema refused `null` for `site_id`, `meter_id`, `status` and `cursor`, which v1 accepts and the
+  server still accepted. AGT-D6 promised that loose only removes guidance.
+- Status: fixed: an optional argument becomes `type [X's type, "null"]`. No recording was made
+  on the old surface (AGT-D8), so no result changes.
+  `tests/test_agent.py::test_loose_only_loosens` fails on the old code.
+
+## F-35: `mcpqa diff` called anyOf -> type a breaking narrowing
+- Found by: the same candidate, M7, after F-34's fix.
+- Evidence: `anyOf [string with a pattern, null]` -> `type [string, null]` accepts more, but the
+  diff said `input.narrows (schema.type: any -> ['null', 'string'])`: a node without `type` was
+  read as "any type", ignoring its `anyOf`. `compatibility.md` already said a changed `anyOf`
+  needs review; the code didn't honour it when a `type` appeared beside the change.
+- Status: fixed: when a combinator (`anyOf`, `oneOf`, `allOf`, `not`) changes at a node, that node
+  is one needs-review change and nothing else there is guessed.
+  `tests/test_compat.py::test_a_changed_combinator_needs_review_and_nothing_is_guessed` fails on
+  the old code. M4b's planted v2 diff is unchanged.
+
+## F-36: main can't replace v0.1.0: check_meter was added and never measured
+- Found by: the first real run of `scripts/release_gate.py`, M7.
+- Evidence: against `v0.1.0` (cut after M2), main is blocked for one reason: "unmeasured: what a
+  model reads changed (check_meter added) and no recording of the candidate's tools is fresh".
+  Contract (one compatible change), scan, conformance (25 passed, 7 skipped) and contracts
+  (6 passed) all pass.
+- Status: open, and correct by the rules. No real model can be run (AGT-D8), so it stays
+  unmeasured. M8 needs either a recording or your written acceptance (GATE-D6) to release.

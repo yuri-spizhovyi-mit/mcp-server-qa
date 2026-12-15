@@ -333,6 +333,19 @@ def grouped(findings: list[Finding]) -> list[tuple[Finding, list[str]]]:
     return list(groups.values())
 
 
+def ordered(findings: list[Finding]) -> list[Finding]:
+    """Unique findings, most severe first."""
+    return sorted(set(findings), key=lambda f: (LEVELS.index(f.severity), f.kind, f.name, f.path, f.rule,
+                                                f.revision, f.evidence))
+
+
+def live_findings(before: dict[str, Any], after: dict[str, Any], outputs: dict[str, dict[str, Any]]) -> list[Finding]:
+    """Everything a live scan reports without pins: both listings, what changed between them, and the results."""
+    findings = unstable(before, after, outputs)
+    findings += [f for revision, called in outputs.items() for f in output_findings(revision, called)]
+    return ordered(findings + scan(before) + scan(after))
+
+
 def report(findings: list[Finding]) -> str:
     counts = {level: sum(1 for f in findings if f.severity == level) for level in LEVELS}
     lines = [f"mcpqa scan: {counts[HIGH]} high, {counts[MEDIUM]} medium, {counts[LOW]} low"]

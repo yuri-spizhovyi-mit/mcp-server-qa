@@ -1,0 +1,46 @@
+name: release-gate
+
+# GATE-08: may this commit replace the last release? On demand, or called by the release
+# workflow (M8). Not on every PR: a gate that is red until someone measures an agent run
+# (GATE-04, AGT-D8) would only teach people to ignore a red check.
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Release tag to compare with (default: the last v* tag before this commit)"
+        required: false
+        default: ""
+  workflow_call:
+    inputs:
+      release:
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    name: release gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0  # the release tags and their code
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install pinned dependencies and both packages
+        run: python -m pip install -r requirements.txt
+
+      # The input goes through the environment, never into the script text.
+      - name: Gate this commit against the last release
+        env:
+          RELEASE: ${{ inputs.release }}
+        run: python scripts/release_gate.py ${RELEASE:+--release "$RELEASE"} --summary "$GITHUB_STEP_SUMMARY"

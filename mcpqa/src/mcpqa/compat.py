@@ -35,6 +35,7 @@ UPPER_BOUNDS = ("maximum", "exclusiveMaximum", "maxLength", "maxItems", "maxProp
 HANDLED = frozenset({"type", "enum", "const", "properties", "required", "additionalProperties", "items", "pattern",
                      "description", "default", *LOWER_BOUNDS, *UPPER_BOUNDS})
 IGNORED = frozenset({"title", "examples", "$comment", "$defs", "definitions"})
+COMBINATORS = ("anyOf", "oneOf", "allOf", "not")
 # Tool annotations with their default per the spec, and the value that is the safe side.
 HINTS = {"readOnlyHint": (False, True), "destructiveHint": (True, False),
          "idempotentHint": (False, True), "openWorldHint": (True, False)}
@@ -111,6 +112,16 @@ def schema_changes(old: Any, new: Any, path: str = "") -> Iterator[tuple[str, st
         yield path, UNKNOWN, "schema.unreadable", f"{_show(old)} -> {_show(new)}"
         return
     at = f"{path}/" if path else ""
+
+    # A combinator constrains a node without a `type` of its own, so with one changed the other
+    # keywords here can't be compared on their own: anyOf [string, null] -> type [string, null]
+    # would read as "any -> string or null", a narrowing, when nothing was narrowed (F-35).
+    changed = [k for k in COMBINATORS if old.get(k) != new.get(k)]
+    if changed:
+        yield f"{at}{changed[0]}", UNKNOWN, "schema.other", \
+            f"{_show({k: old[k] for k in COMBINATORS if k in old} or 'none')} -> " \
+            f"{_show({k: new[k] for k in COMBINATORS if k in new} or 'none')}"
+        return
 
     old_types, new_types = _types(old), _types(new)
     if old_types != new_types:

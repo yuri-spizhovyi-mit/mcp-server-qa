@@ -11,9 +11,10 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
+from mcpqa.stats import fisher_worse, smallest_detectable_drop, wilson
+
 from agent.cassette import synthetic
 from agent.loop import Run
-from agent.stats import fisher_worse, smallest_detectable_drop, wilson
 from agent.tasks import TASKS
 
 LABEL = {"v1": "clear", "vague": "vague", "loose": "loose", "poisoned": "poisoned"}

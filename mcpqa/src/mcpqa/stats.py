@@ -1,4 +1,4 @@
-"""Rates with intervals, and whether one variant is worse than another (AGT-06).
+"""Rates with intervals, and whether one variant is worse than another (AGT-06, GATE-05).
 
 - `wilson`: the Wilson score interval for k successes in n tries (95% by default). Unlike
   "p ± 1.96·sqrt(p(1-p)/n)", it stays inside [0, 1] and is sensible at 0/n and n/n.
@@ -10,8 +10,8 @@
   pair of outcomes, weighted by their binomial probabilities. A "no significant difference"
   only means "no drop of this size or larger was likely missed".
 
-Plain Python (math.comb), so it runs anywhere without SciPy; `test_agent_stats.py` checks it
-against published values.
+Plain Python (math.comb), so it runs anywhere without SciPy; `tests/test_agent_ollama.py` checks
+it against published values. The agent report and `mcpqa gate` both use it.
 """
 
 from __future__ import annotations

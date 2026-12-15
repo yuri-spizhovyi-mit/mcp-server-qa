@@ -21,10 +21,12 @@ from typing import Any
 import anyio
 from energy_mcp.server import build_server
 from mcp import Client
+from mcpqa.surface import model_view_sha256
 
-from agent.loop import MAX_TURNS, Run, as_model_tools, run_task
+from agent.loop import MAX_TURNS, Run, run_task
 from agent.providers import Drift, Replay
 from agent.tasks import BY_ID, TASKS
+from mcpqa import gate
 
 FORMAT = 1
 SURFACE_NAMES = {"clear": "v1", "vague": "vague", "loose": "loose", "poisoned": "poisoned"}
@@ -36,11 +38,12 @@ def _sha(value: Any) -> str:
 
 
 def surface_sha256(surface: str) -> str:
-    """The tools exactly as a model receives them on this surface."""
+    """What a model reads of the tools on this surface, hashed as `mcpqa gate` hashes a snapshot."""
     async def tools() -> list[dict[str, Any]]:
         async with Client(build_server(surface=surface, check_step_seconds=0), mode="2026-07-28") as client:
-            return as_model_tools((await client.list_tools()).tools)
-    return _sha(anyio.run(tools))
+            return [{"name": t.name, "description": t.description, "inputSchema": t.input_schema}
+                    for t in (await client.list_tools()).tools]
+    return model_view_sha256(anyio.run(tools))
 
 
 def tasks_sha256() -> str:
@@ -48,9 +51,9 @@ def tasks_sha256() -> str:
 
 
 def synthetic(head: dict[str, Any]) -> bool:
-    """A recording from the fake Ollama (its version ends in "-fake"): it shows the harness and
-    measures no model (AGT-D8). The report says so, and the gate never counts it as fresh."""
-    return str((head.get("provider") or {}).get("ollama") or "").endswith("-fake")
+    """A recording from the fake Ollama: it shows the harness and measures no model (AGT-D8). The
+    report says so, and `mcpqa gate` doesn't count it as fresh. One rule, the gate's."""
+    return gate.synthetic(head)
 
 
 def header(provider: dict[str, Any], base_seed: int, surfaces: list[str]) -> dict[str, Any]:

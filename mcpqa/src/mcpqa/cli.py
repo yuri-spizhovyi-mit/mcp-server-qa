@@ -3,8 +3,10 @@
     mcpqa snapshot --target stdio:python -m server [-o surface.json]
     mcpqa diff old.json new.json [--fail-on breaking|needs-review] [--format text|json]
     mcpqa scan (--target ... | --snapshot surface.json) [--pins pins.json] [--approve pins.json]
+    mcpqa gate --release release.json --target ... [--recording run.jsonl] [--accept accept.json]
 
-Exit codes: 0 no change at or above --fail-on, 1 at least one, 2 a usage or snapshot error.
+Exit codes: 0 no change at or above --fail-on (gate: nothing blocks), 1 at least one, 2 a usage
+or input error.
 The checks themselves run under pytest (`pytest --pyargs mcpqa.conformance --target ...`).
 """
 
@@ -15,7 +17,7 @@ import json
 import sys
 from pathlib import Path
 
-from mcpqa import compat, scan
+from mcpqa import compat, gate, scan
 from mcpqa.protocol import REVISIONS
 from mcpqa.surface import SnapshotError, dumps, load, take
 from mcpqa.target import parse_target
@@ -52,7 +54,32 @@ def _parser() -> argparse.ArgumentParser:
     sc.add_argument("--fail-on", choices=scan.LEVELS, default=scan.HIGH,
                     help="exit 1 when a finding is this severe or worse (default: high)")
     sc.add_argument("--format", choices=("text", "json"), default="text")
+    gt = commands.add_parser("gate", help="may the candidate replace the release? (GATE-01..06, docs/gate.md)")
+    gt.add_argument("--release", required=True, help="the release's snapshot, from `mcpqa snapshot`")
+    gt.add_argument("--target", required=True, help="the candidate, as for snapshot")
+    gt.add_argument("--recording", action="append", default=[],
+                    help="an agent recording (JSON lines) of the release or the candidate (repeatable)")
+    gt.add_argument("--accept", help="an acceptance file for this candidate (unmeasured, needs-review only)")
+    gt.add_argument("--accept-synthetic-recordings", action="store_true",
+                    help="count recordings from the fake model: for demonstrations, never a release decision")
+    gt.add_argument("--token-env", help="environment variable holding a bearer token for an HTTP target")
+    gt.add_argument("--mcpqa-timeout", type=float, default=10.0, help="upper bound for any wait, seconds")
+    gt.add_argument("--skip-tool", action="append", default=[],
+                    help="a read-only tool the scan should not call (a slow one; repeatable)")
+    gt.add_argument("--format", choices=("text", "json"), default="text")
     return parser
+
+
+def _gate(args: argparse.Namespace) -> int:
+    release = load(Path(args.release).read_text(encoding="utf-8"), args.release)
+    recordings = [gate.read_recording(Path(r).read_text(encoding="utf-8"), r) for r in args.recording]
+    accept = gate.read_acceptance(Path(args.accept).read_text(encoding="utf-8"), args.accept) if args.accept else None
+    target = parse_target(args.target, token_env=args.token_env)
+    result = gate.run(release, target, args.target, recordings, accept=accept,
+                      accept_synthetic=args.accept_synthetic_recordings, timeout=args.mcpqa_timeout,
+                      token_env=args.token_env, skip_tools=frozenset(args.skip_tool))
+    sys.stdout.write(gate.as_json(result) if args.format == "json" else gate.report(result))
+    return 1 if result.verdict == gate.BLOCKED else 0
 
 
 def _scan(args: argparse.Namespace) -> int:
@@ -62,15 +89,13 @@ def _scan(args: argparse.Namespace) -> int:
         before, after, outputs = scan.live(target, tuple(args.protocol_version or REVISIONS), args.mcpqa_timeout,
                                            set(args.skip_tool))
         snapshots = [before, after]
-        findings = scan.unstable(before, after, outputs)
-        findings += [f for revision, called in outputs.items() for f in scan.output_findings(revision, called)]
+        findings = scan.live_findings(before, after, outputs)
     else:
         snapshots = [load(Path(args.snapshot).read_text(encoding="utf-8"), args.snapshot)]
-        findings = []
+        findings = scan.scan(snapshots[0])
     for snapshot in snapshots:  # the surface as first listed, and as listed after use
-        findings += scan.scan(snapshot) + (scan.check_pins(pins, snapshot) if pins else [])
-    findings = sorted(set(findings), key=lambda f: (scan.LEVELS.index(f.severity), f.kind, f.name, f.path, f.rule,
-                                                     f.revision, f.evidence))
+        findings += scan.check_pins(pins, snapshot) if pins else []
+    findings = scan.ordered(findings)
     if args.approve:
         text = json.dumps(scan.pins_of(snapshots[-1]), indent=2, sort_keys=True) + "\n"
         Path(args.approve).write_text(text, encoding="utf-8", newline="\n")
@@ -84,6 +109,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "scan":
             return _scan(args)
+        if args.command == "gate":
+            return _gate(args)
         if args.command == "snapshot":
             target = parse_target(args.target, token_env=args.token_env)
             text = dumps(take(target, args.protocol_version or REVISIONS, args.mcpqa_timeout))
@@ -94,7 +121,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         old = load(Path(args.old).read_text(encoding="utf-8"), args.old)
         new = load(Path(args.new).read_text(encoding="utf-8"), args.new)
-    except (SnapshotError, ValueError, OSError) as error:
+    except (SnapshotError, gate.GateError, ValueError, OSError) as error:
         print(f"mcpqa: {error}", file=sys.stderr)
         return 2
     changes = compat.diff(old, new)
