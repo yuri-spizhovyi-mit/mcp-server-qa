@@ -237,3 +237,15 @@ def test_a_file_that_is_not_a_snapshot_is_a_usage_error(tmp_path: Path, capsys: 
     assert main(["diff", other, good]) == 2
     assert main(["diff", good, str(tmp_path / "missing.json")]) == 2
     assert "is not an mcpqa snapshot" in capsys.readouterr().err
+
+
+def test_a_changed_combinator_needs_review_and_nothing_is_guessed() -> None:
+    """F-35: anyOf [string with a pattern, null] -> type [string, null] accepts more, not less.
+    Before the fix the node without a `type` read as "any", so the new `type` read as a narrowing."""
+    old = {"anyOf": [{"type": "string", "pattern": "^SITE-\\d{2}$"}, {"type": "null"}], "default": None}
+    new = {"type": ["string", "null"], "default": None}
+    for a, b in ((old, new), (new, old)):
+        assert [c[:3] for c in schema_changes(a, b)] == [("anyOf", UNKNOWN, "schema.other")]
+    assert [c.severity for c in diff(*(
+        {"mcpqa_snapshot": 1, "revisions": {"2026-07-28": {"tools": {"t": {"inputSchema": {
+            "type": "object", "properties": {"site_id": schema}}}}}}} for schema in (old, new)))] == [REVIEW]

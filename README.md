@@ -136,6 +136,20 @@ python scripts/agent_batch.py replay cassettes/qwen3-8b.jsonl
 python scripts/agent_batch.py report cassettes/qwen3-8b.jsonl -o docs/agent-report.md
 ```
 
+## Release gate
+
+`mcpqa gate` decides whether a candidate may replace the last release, and lists every reason (rules: [`docs/gate.md`](docs/gate.md)):
+
+- **Contract:** a breaking change by `mcpqa diff` blocks; so does one that needs review, unless an agent recording can measure it.
+- **Scan and checks:** a high `mcpqa scan` finding blocks, and so does any failing conformance or contract check against the candidate.
+- **Measured:** if what a model reads changed (a tool's name, description or input schema), the candidate needs a fresh recording of a real model. Otherwise it is blocked as **unmeasured**: "nobody looked" is not a pass.
+- **Rate:** with recordings of both, a one-sided Fisher's exact test at p < 0.05 that the candidate does worse blocks.
+- A person can **accept** "unmeasured" or "needs review" for one exact surface, in writing. Nothing else can be waived.
+
+Nine planted candidates of `energy_mcp` (breaking, poisoned, unmeasured, worse, failing conformance, failing contracts, and harmless ones) get exactly their verdicts in CI (`tests/test_gate.py`). Against `v0.1.0`, main is blocked for one reason: `check_meter` was added and never measured (F-36).
+
+Gate this checkout against the last release (Windows PowerShell or WSL Ubuntu, in the repo folder, venv active; needs the tags, so a full clone): `python scripts/release_gate.py`. In CI: run the `release-gate` workflow from the Actions tab.
+
 ## Try it with Claude (no API key)
 
 Replace `C:\path\to\mcp-server-qa` with the full path of this folder.

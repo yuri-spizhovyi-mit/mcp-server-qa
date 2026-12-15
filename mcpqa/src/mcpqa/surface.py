@@ -94,6 +94,25 @@ def take(target: Target, revisions: Iterable[str] = (MODERN, LEGACY), timeout: f
     return snapshot
 
 
+def tools_of(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
+    """The tools of a snapshot, each with its name: on the modern revision if it is served."""
+    revisions = snapshot["revisions"]
+    revision = MODERN if MODERN in revisions else sorted(revisions)[0]
+    return [{"name": name, **tool} for name, tool in (revisions[revision].get("tools") or {}).items()]
+
+
+def model_view(tools: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """What a model is given of each tool in an agent loop: its name, description and input
+    schema, ordered by name. A change here can change what an agent does (GATE-04)."""
+    return sorted(({"name": t["name"], "description": t.get("description") or "", "inputSchema": t.get("inputSchema")}
+                   for t in tools), key=lambda t: t["name"])
+
+
+def model_view_sha256(tools: Iterable[dict[str, Any]]) -> str:
+    """The hash an agent recording carries for the tools it was recorded against."""
+    return sha256(json.dumps(model_view(tools), sort_keys=True, ensure_ascii=False, separators=(",", ":")))
+
+
 def dumps(snapshot: dict[str, Any]) -> str:
     return json.dumps(snapshot, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
 

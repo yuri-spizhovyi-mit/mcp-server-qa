@@ -553,3 +553,59 @@ Entry format:
   not answered by this repo. `scripts/agent_batch.py record` answers it for anyone who can run
   Ollama, and its report has no banner then.
 - Held by: `tests/test_agent_ollama.py::test_a_report_from_the_fake_model_says_it_measures_no_model`
+
+## GATE-D1: The gate runs every check and lists every reason
+- Decision: `mcpqa gate` runs the contract, scan, conformance, contracts, measured and rate
+  checks whatever an earlier one found, and prints one line per reason, most serious first, then
+  the verdict and the candidate's surface hash. Exit 0 pass, 1 blocked, 2 an input error, which
+  is reported before any server starts.
+- Why: a gate that stops at the first reason makes a fix-one-rerun loop out of every release.
+  The surface hash is what an acceptance file names (GATE-D6).
+- Held by: `tests/test_gate.py::test_each_planted_candidate_gets_exactly_its_verdict`,
+  `tests/test_gate.py::test_bad_input_exits_2_before_starting_anything`
+
+## GATE-D2: Breaking blocks; review blocks unless a recording can be the review
+- Decision: a breaking change by `compatibility.md` blocks. A change that needs review blocks,
+  except a change to a tool's description or input schema: the measured rule (GATE-D4) decides
+  those, because an agent recording answers the question the review would ask.
+- Why: "needs review" means a person must look. Without a person (or a measurement) in the loop,
+  passing it would make the gate decide what the rules say it can't.
+- Held by: `tests/test_gate.py::test_contract_blocks_breaking_and_review_a_recording_cannot_measure`
+
+## GATE-D3: The candidate must pass mcpqa's own checks, and scan without a high finding
+- Decision: a high finding in a live scan of the candidate blocks; medium and low are counted.
+  Every `mcpqa.conformance` and `mcpqa.contracts` check runs against the candidate in a fresh
+  pytest, and any failure blocks, named by test.
+- Why: high findings are the ones the scan is sure of (SEC-D1); the planted alert note is medium
+  by design and must not block every release. The checks are the ones M3 and M4 proved on broken
+  copies; the gate only asks them again of the candidate.
+- Held by: `tests/test_gate.py::test_each_planted_candidate_gets_exactly_its_verdict`
+
+## GATE-D4: A change to what a model reads must be measured, by a real model
+- Decision: what a model reads is each tool's name, description and input schema. When it
+  changed, the candidate needs a fresh recording: one carrying the hash of exactly those tools,
+  not synthetic. Otherwise: blocked, unmeasured. The fake model's recordings count only with
+  `--accept-synthetic-recordings`, and the output then says it is not a release decision.
+- Why: a reworded description passes every contract check and can still change what an agent
+  does (M6). "Nobody measured it" is the honest state, and a gate that treats it as a pass makes
+  the measurement optional. The hash makes "fresh" exact: any later edit makes the recording stale.
+- Held by: `tests/test_gate.py::test_a_changed_model_view_needs_a_fresh_real_recording`
+
+## GATE-D5: Worse means a one-sided Fisher's exact test at p < 0.05
+- Decision: with fresh recordings of both, the candidate is worse when a one-sided Fisher's
+  exact test of its success count against the release's gives p < 0.05. The reason gives both
+  rates with 95% Wilson intervals, p, and the smallest drop the samples detect 80% of the time.
+  Without a recording of the release the rate isn't compared, and a NOTE says so.
+- Why: the plan's rule. A point estimate moves between runs, so a lower number alone doesn't
+  block; the detectable drop stops a pass from being read as "no change".
+- Held by: `tests/test_gate.py::test_a_significantly_lower_rate_blocks_and_a_small_drop_does_not`
+
+## GATE-D6: A person can accept unmeasured and needs-review, for one surface, in writing
+- Decision: an acceptance file names the candidate's surface hash and gives a written reason for
+  `unmeasured` and/or `needs-review`. Those reasons become ACCEPTED, with the reason shown. It
+  can't accept anything else, and it is ignored, with a NOTE, for any other surface.
+- Why: both rules say "a person must decide". Without a way to record that decision the gate
+  would block forever, and people would route around it. Binding it to one surface hash means a
+  waiver can't quietly cover the next change.
+- Held by: `tests/test_gate.py::test_acceptance_applies_to_its_own_surface_and_rules_only`,
+  `tests/test_gate.py::test_an_acceptance_lets_one_unmeasured_candidate_through`

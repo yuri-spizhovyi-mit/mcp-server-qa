@@ -43,9 +43,10 @@ def _parser() -> argparse.ArgumentParser:
                                            "(default: http://HOST:PORT/mcp)")
     parser.add_argument("--rate-limit", type=int, default=60, help="HTTP only: requests per window per caller")
     parser.add_argument("--rate-window", type=float, default=60.0, help="HTTP only: window in seconds")
-    parser.add_argument("--surface", choices=("v1", "v2", "vague", "loose", "poisoned"), default="v1",
+    parser.add_argument("--surface", choices=("v1", "v2", "vague", "loose", "poisoned", "titled"), default="v1",
                         help="stdio only: v2 is a changed surface for comparing with `mcpqa diff`; vague, loose "
-                             "and poisoned are v1 worded or typed differently for agent runs (default: v1)")
+                             "and poisoned are v1 worded or typed differently for agent runs; titled adds tool "
+                             "titles, a neutral change for the release gate (default: v1)")
     parser.add_argument("--variant", choices=sorted(VARIANTS), help=argparse.SUPPRESS)  # broken copies, tests only
     # check_meter's step length; tests shorten it so cancellation checks don't wait for 0.5 s steps
     parser.add_argument("--check-step-seconds", type=float, default=0.5, help=argparse.SUPPRESS)

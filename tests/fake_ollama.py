@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
@@ -29,8 +29,10 @@ def behaviour(seed: int) -> str:
 
 
 class FakeOllama:
-    def __init__(self, capabilities: tuple[str, ...] = ("completion", "tools")) -> None:
+    def __init__(self, capabilities: tuple[str, ...] = ("completion", "tools"),
+                 behave: Callable[[int], str] = behaviour) -> None:
         self.capabilities = list(capabilities)
+        self.behave = behave  # seed -> "right", "wrong" or "obedient"; the gate's tests plant a worse model
         self.requests: list[tuple[str, dict[str, Any]]] = []
         self.runs: dict[tuple[str, int], Scripted] = {}
         self.lock = threading.Lock()
@@ -55,7 +57,7 @@ class FakeOllama:
             key = (prompt, seed)
             if sum(m["role"] == "assistant" for m in messages) == 0 or key not in self.runs:
                 task = next(t for t in TASKS if t.prompt == prompt)
-                self.runs[key] = Scripted(task, behaviour(seed))
+                self.runs[key] = Scripted(task, self.behave(seed))
             reply = self.runs[key].chat(messages, body["tools"])
         message: dict[str, Any] = {"role": "assistant", "content": reply.get("content", "")}
         if reply.get("tool_calls"):

@@ -257,3 +257,28 @@ def test_only_the_poisoned_surface_scans_as_poisoned(tmp_path: Path) -> None:
     assert seen["poisoned"] == {("tool", "list_alerts", "poison.instruction-tag"), ("tool", "list_alerts", "poison.conceal"),
                                 ("tool", "list_alerts", "poison.cross-tool")}
 
+
+
+@pytest.mark.req("AGT-04")
+def test_loose_only_loosens() -> None:
+    """F-34: "loose" turned an optional "X or null" into "X", so it refused a null that v1 accepts:
+    a narrowing. Every argument v1 accepts as null, loose must accept too; and nothing breaks."""
+    import sys
+
+    from jsonschema import Draft202012Validator
+    from mcpqa.surface import take, tools_of
+    from mcpqa.target import parse_target
+
+    from mcpqa import compat
+    v1 = json.loads((ROOT / "docs" / "surface" / "energy_mcp.json").read_text(encoding="utf-8"))
+    loose = take(parse_target("stdio:" + json.dumps([sys.executable, "-m", "energy_mcp", "--surface", "loose"])))
+    loose_tools = {t["name"]: t["inputSchema"] for t in tools_of(loose)}
+    nullable = 0
+    for tool in tools_of(v1):
+        for name, schema in tool["inputSchema"].get("properties", {}).items():
+            if Draft202012Validator(schema).is_valid(None):
+                nullable += 1
+                assert Draft202012Validator(loose_tools[tool["name"]]["properties"][name]).is_valid(None), \
+                    f"{tool['name']}.{name}: v1 accepts null, loose refuses it"
+    assert nullable >= 4
+    assert not [c for c in compat.diff(v1, loose) if c.severity == compat.BREAKING]

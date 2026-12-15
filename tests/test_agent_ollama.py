@@ -24,7 +24,7 @@ from agent import cassette
 from agent.loop import Run, run_seed, run_task
 from agent.providers import Drift, Ollama, Replay
 from agent.report import render, summary
-from agent.stats import fisher_worse, power, smallest_detectable_drop, wilson
+from mcpqa.stats import fisher_worse, power, smallest_detectable_drop, wilson
 from agent.tasks import BY_ID, TASKS
 from fake_ollama import DIGEST, MODEL, FakeOllama, behaviour, serving
 
