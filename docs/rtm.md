@@ -5,18 +5,18 @@ hand. CI fails if a requirement has no test, a test cites an unknown requirement
 this file is stale (ENV-04). Full test lists: [`rtm.csv`](rtm.csv). The requirements:
 [`requirements.csv`](requirements.csv).
 
-**68 requirements, 68 traced: 293 requirement-test links.**
+**72 requirements, 72 traced: 310 requirement-test links.**
 
 | Area | Requirements | Links | High-risk |
 |---|---|---|---|
-| Environment | 5 | 20 | 3 |
+| Environment | 8 | 35 | 5 |
 | Server | 9 | 45 | 5 |
 | Auth | 9 | 49 | 7 |
 | Protocol | 13 | 46 | 9 |
 | Contracts | 9 | 39 | 7 |
 | Security | 9 | 40 | 9 |
 | Agent | 6 | 38 | 6 |
-| Gate | 8 | 16 | 8 |
+| Gate | 9 | 18 | 9 |
 
 | ID | Risk | Requirement | Tests |
 |---|---|---|---|
@@ -88,3 +88,7 @@ this file is stale (ENV-04). Full test lists: [`rtm.csv`](rtm.csv). The requirem
 | GATE-06 | high | An acceptance file names the candidate's surface by hash and gives a written reason per accepted rule; it can accept unmeasured and needs-review only, and is void for any other surface. | `test_an_acceptance_file_accepts_only_what_it_may`<br>`test_acceptance_applies_to_its_own_surface_and_rules_only`<br>`test_an_acceptance_lets_one_unmeasured_candidate_through` |
 | GATE-07 | high | Planted candidates of energy_mcp are each blocked with their reason (breaking, poisoned, unmeasured, worse rate, failed conformance, failed contract), and a neutral change (tool titles) passes. | `test_each_planted_candidate_gets_exactly_its_verdict`<br>`test_an_acceptance_lets_one_unmeasured_candidate_through`<br>`test_the_planted_verdicts_follow_from_the_diff` |
 | GATE-08 | high | scripts/release_gate.py finds the last v* tag before the candidate, snapshots that release from the tag's own code, collects recordings from cassettes/ at both, and runs mcpqa gate; release-gate.yml runs it on demand or when called, with read-only permissions and no secret. | `test_the_release_is_the_last_tag_before_the_candidate`<br>`test_a_commit_gated_against_itself_passes`<br>`test_the_workflow_runs_on_demand_with_read_only_rights_and_no_secret` |
+| ENV-06 | high | release.yml publishes a GitHub release only for a v* tag in main's history, only after the full suite on Ubuntu and Windows, the interop job and the release gate all pass; only the publishing job can write, with the run's own token and no stored secret; a manual run is a dry run that publishes nothing. | `test_it_runs_for_a_version_tag_or_by_hand_and_only_the_release_job_can_write`<br>`test_the_release_needs_the_full_suite_on_both_oses_interop_and_the_gate`<br>`test_it_checks_the_tag_is_on_main_builds_the_pack_then_publishes`<br>`test_a_dry_run_keeps_the_pack_and_publishes_nothing`<br>`test_every_report_the_pack_needs_is_uploaded` |
+| ENV-07 | high | The evidence pack is refused (exit 1, nothing written) when a test report is missing, empty, or has a failure or error, or when the release gate did not pass; otherwise it holds the test and gate reports, the traceability matrix, findings, decisions, surfaces and manual evidence with a manifest of SHA-256 hashes, and is byte-for-byte reproducible. | `test_a_passing_run_gets_a_pack_with_a_manifest_of_every_file`<br>`test_the_same_run_gives_the_same_bytes`<br>`test_a_failed_run_gets_no_pack`<br>`test_the_command_says_why_and_exits_1`<br>`test_a_tag_that_isnt_a_plain_name_is_refused`<br>`test_it_reads_the_junit_xml_pytest_really_writes` |
+| ENV-08 | medium | The README opens with the project's story in at most 400 words: what is tested, what the tests found, what is not measured, and links to the evidence. | `test_the_story_comes_first_and_fits_in_two_minutes`<br>`test_the_story_says_what_was_found_what_is_not_measured_and_where_the_evidence_is`<br>`test_the_storys_counts_are_the_repos`<br>`test_every_local_link_in_the_story_leads_to_a_file` |
+| GATE-09 | high | The committed acceptance file (gate/accept.json) names the committed surface and accepts only unmeasured, with the owner's written reason; any change to the surface makes its test fail, so the decision is taken again. | `test_the_acceptance_names_the_committed_surface`<br>`test_only_unmeasured_is_accepted_with_the_owners_dated_reason` |

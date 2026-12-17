@@ -1,0 +1,7 @@
+{
+  "mcpqa_accept": 1,
+  "candidate": "bbda11ce27108fb7f7d8be813e2249fd4d54cc641378bc095d4fa7b00dc6530e",
+  "accepts": {
+    "unmeasured": "the owner's decision on 2026-12-17 for v1.0.0: no model can be run (AGT-D8), so check_meter, added in M3b, ships without an agent measurement (F-36, ENV-D2)"
+  }
+}

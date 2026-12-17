@@ -609,3 +609,32 @@ Entry format:
   waiver can't quietly cover the next change.
 - Held by: `tests/test_gate.py::test_acceptance_applies_to_its_own_surface_and_rules_only`,
   `tests/test_gate.py::test_an_acceptance_lets_one_unmeasured_candidate_through`
+
+## ENV-D2: v1.0.0 ships with check_meter unmeasured, accepted by the owner in writing
+- Decision: the owner accepted on 2026-12-17 that `check_meter` (added in M3b) is released
+  without an agent measurement. `gate/accept.json` records it for surface `bbda11ce…` only.
+- Why: no real model can be run (AGT-D8), so the gate's "unmeasured" (F-36) can't be cleared
+  by a recording. Leaving the gate blocked forever would teach people to skip it; dropping the
+  rule would hide the gap. A written acceptance for one surface keeps both the rule and the gap
+  visible: the gate shows the reason as ACCEPTED, and the README and release notes say what is
+  not measured.
+- Held by: `tests/test_accept_file.py::test_the_acceptance_names_the_committed_surface`,
+  `tests/test_accept_file.py::test_only_unmeasured_is_accepted_with_the_owners_dated_reason`
+
+## ENV-D3: The release job writes with the run's own token, and only that job can write
+- Decision: `release.yml` reads by default (`contents: read`); only the `release` job gets
+  `contents: write`, and it uses `${{ github.token }}`, the token GitHub makes for each run.
+- Why: CLAUDE.md says CI never has a secret. The run's token isn't one: nobody stores it, it
+  expires with the run, and it can reach only this repository. The tests, interop and gate jobs
+  run code under test, so they get no write access at all.
+- Held by: `tests/test_release_workflow.py::test_it_runs_for_a_version_tag_or_by_hand_and_only_the_release_job_can_write`
+
+## ENV-D4: A failed run gets no release, not a release marked as failed
+- Decision: the `release` job needs the tests, interop and gate jobs, with no `if:` of its own.
+  The pack script checks their reports again and refuses (exit 1, nothing written) a missing,
+  empty or failed report, or a gate that didn't pass.
+- Why: a release is what people install and cite, so "published with a warning" still
+  publishes. Checking twice means one edit, such as an `if: always()` added for debugging,
+  can't publish a failed run.
+- Held by: `tests/test_evidence_pack.py::test_a_failed_run_gets_no_pack`,
+  `tests/test_release_workflow.py::test_the_release_needs_the_full_suite_on_both_oses_interop_and_the_gate`

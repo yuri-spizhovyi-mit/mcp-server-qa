@@ -1,6 +1,7 @@
 """The release gate for this repo (GATE-08): may the candidate replace the last release?
 
     python scripts/release_gate.py [--release TAG] [--candidate REF] [--accept FILE] [--summary FILE]
+                                   [--report FILE]
 
 Runs in CI (`.github/workflows/release-gate.yml`) or locally, from the repo folder with the
 venv active. It needs the repo's tags (a full clone, not a shallow one).
@@ -13,7 +14,8 @@ venv active. It needs the repo's tags (a full clone, not a shallow one).
 4. Recordings: `cassettes/*.jsonl` of both. `mcpqa gate` keeps those whose tool hash matches.
 5. An acceptance file: `--accept`, or `gate/accept.json` in the candidate if there is one.
 
-The exit code is `mcpqa gate`'s: 0 pass, 1 blocked, 2 an input error (here: no release found).
+`--report` writes the report to a file as well: the release workflow puts it in the evidence pack
+(`scripts/evidence_pack.py`). The exit code is `mcpqa gate`'s: 0 pass, 1 blocked, 2 an input error (here: no release found).
 """
 
 from __future__ import annotations
@@ -100,6 +102,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--candidate", help="a git ref to gate instead of the working tree")
     parser.add_argument("--accept", type=Path, help="an acceptance file (default: gate/accept.json if present)")
     parser.add_argument("--summary", type=Path, help="also append the report to this Markdown file (CI's step summary)")
+    parser.add_argument("--report", type=Path, help="also write the report to this file (for the evidence pack)")
     args = parser.parse_args(argv)
     head = args.candidate or "HEAD"
     release = args.release or last_release(git("tag", "--merged", head, "--list", "v*", "--sort=-version:refname").split(),
@@ -114,6 +117,8 @@ def main(argv: list[str] | None = None) -> int:
     else:
         code, text = gate(release, None, args.accept, "working tree")
     sys.stdout.write(text)
+    if args.report:
+        args.report.write_text(text, encoding="utf-8", newline="\n")
     if args.summary:
         with args.summary.open("a", encoding="utf-8") as summary:
             summary.write(f"## Release gate\n\n```\n{text}```\n")
