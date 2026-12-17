@@ -29,10 +29,12 @@ def test_the_release_is_the_last_tag_before_the_candidate(merged: list[str], at_
     assert release_gate.last_release(merged, at_candidate) == expected
 
 
-def test_a_commit_gated_against_itself_passes(capsys: pytest.CaptureFixture[str]) -> None:
+def test_a_commit_gated_against_itself_passes(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
     """End to end: both worktrees, the release snapshotted from its own code, then `mcpqa gate`."""
-    assert release_gate.main(["--release", "HEAD", "--candidate", "HEAD"]) == 0
+    report = tmp_path / "gate-report.txt"
+    assert release_gate.main(["--release", "HEAD", "--candidate", "HEAD", "--report", str(report)]) == 0
     out = capsys.readouterr().out
+    assert report.read_text(encoding="utf-8") == out  # what the evidence pack gets
     assert out.startswith("release gate: candidate HEAD against HEAD\n")
     assert "PASSED   measured: what a model reads is unchanged" in out and out.endswith("mcpqa gate: PASS\n")
 

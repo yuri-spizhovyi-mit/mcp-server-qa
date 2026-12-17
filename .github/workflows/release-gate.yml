@@ -43,4 +43,15 @@ jobs:
       - name: Gate this commit against the last release
         env:
           RELEASE: ${{ inputs.release }}
-        run: python scripts/release_gate.py ${RELEASE:+--release "$RELEASE"} --summary "$GITHUB_STEP_SUMMARY"
+        run: >-
+          python scripts/release_gate.py ${RELEASE:+--release "$RELEASE"}
+          --summary "$GITHUB_STEP_SUMMARY" --report gate-report.txt
+
+      # For the evidence pack of a release (release.yml), and to read when the gate blocks.
+      - name: Keep the gate's report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: evidence-gate
+          path: gate-report.txt
+          if-no-files-found: error

@@ -2,7 +2,21 @@
 
 QA for the tool layer of AI agents: a small MCP server and the test suite that proves it follows the protocol, keeps its tool contracts, resists attacks, and works for an agent that uses it.
 
-Status: M0 scaffold, M1 server and M2 auth done (`v0.1.0`); M3 conformance in review (M3a merged, M3b open). Plan: [docs/plan.md](docs/plan.md).
+**Why it matters.** An agent acts through tools, and MCP is how it finds and calls them. A tool layer is an API whose client is a language model: it must follow the protocol, keep its contracts, and treat all text it serves as something a model may obey; even its wording is part of the contract.
+
+**What is here.** `energy_mcp` is an MCP server over synthetic data (meters, readings, alerts). About 700 tests check it, and `mcpqa`, the reusable part, checks any MCP server from outside:
+
+- **Protocol:** both revisions (2025-11-25, 2026-07-28), both transports, cancellation and timeouts. Each check has a broken server copy it must catch.
+- **Contracts:** fuzzing from each tool's own schema, and a diff that says which surface changes are breaking.
+- **Security:** a poisoning scan, prompt injection planted in the data, path traversal, and a worst-case agent that obeys every injection. Per-alert tokens hold it in code.
+- **Agents:** 20 tasks on four wordings of the same tools, scored on the server's state, as rates with confidence intervals.
+- **Release gate:** may this build replace the last release? It lists every reason.
+
+**What the tests found.** 36 findings ([docs/findings.md](docs/findings.md)). The SDK accepts arguments its own schema forbids (F-02). The official `server-everything` fails 7 checks (F-19 to F-21). With a broad write scope, an injected note acknowledges every open alert (F-32). About a third are bugs in this repo's own tests and plan, caught because every check is proven on something it must fail.
+
+**What is not measured.** No real model has been run on these tools (AGT-D8). The harness is proven on scripted agents and a fake model, and its reports say so. `v1.0.0` ships `check_meter` unmeasured, accepted by the owner in writing ([gate/accept.json](gate/accept.json)).
+
+**Evidence.** Each of the 72 requirements has a test ([docs/rtm.md](docs/rtm.md)); choices are in [docs/decisions.md](docs/decisions.md), the roadmap in [docs/plan.md](docs/plan.md). A recorded Claude Code run calls the server over stdio ([docs/evidence/](docs/evidence/m1-claude-stdio.md)). The [`v1.0.0` release](https://github.com/yuri-spizhovyi-mit/mcp-server-qa/releases/tag/v1.0.0) carries an evidence pack with the run's test and gate reports, and is refused if any of those runs failed. No API key, no paid service: every CI run is free and repeatable.
 
 ## Run the server
 
@@ -146,9 +160,19 @@ python scripts/agent_batch.py report cassettes/qwen3-8b.jsonl -o docs/agent-repo
 - **Rate:** with recordings of both, a one-sided Fisher's exact test at p < 0.05 that the candidate does worse blocks.
 - A person can **accept** "unmeasured" or "needs review" for one exact surface, in writing. Nothing else can be waived.
 
-Nine planted candidates of `energy_mcp` (breaking, poisoned, unmeasured, worse, failing conformance, failing contracts, and harmless ones) get exactly their verdicts in CI (`tests/test_gate.py`). Against `v0.1.0`, main is blocked for one reason: `check_meter` was added and never measured (F-36).
+Nine planted candidates of `energy_mcp` (breaking, poisoned, unmeasured, worse, failing conformance, failing contracts, and harmless ones) get exactly their verdicts in CI (`tests/test_gate.py`). Against `v0.1.0`, main is blocked for one reason: `check_meter` was added and never measured (F-36). The owner accepted that in writing for this exact surface ([gate/accept.json](gate/accept.json), decision ENV-D2), so the gate passes and shows the reason as ACCEPTED. Any change to the surface voids it.
 
 Gate this checkout against the last release (Windows PowerShell or WSL Ubuntu, in the repo folder, venv active; needs the tags, so a full clone): `python scripts/release_gate.py`. In CI: run the `release-gate` workflow from the Actions tab.
+
+## Releases
+
+Pushing a `v*` tag (only with the owner's OK) runs [`release.yml`](.github/workflows/release.yml): the full suite on Ubuntu and Windows, the interop job and the release gate. Only if all of them pass, and the tag is in main's history, does it publish a GitHub release. The release carries `mcp-server-qa-<tag>-evidence.zip`, built by `scripts/evidence_pack.py`:
+
+- what the run produced: the JUnit reports of both OSes and of interop, and the gate's report;
+- the repo's evidence: the traceability matrix, findings, decisions, surface snapshots, the recorded Claude run and the acceptance file;
+- `MANIFEST.json`, with every file's SHA-256.
+
+The pack script refuses a missing, empty or failed report, or a gate that didn't pass, and then writes nothing. So even a workflow edited to run after a failure can't publish one (ENV-D4). Running the workflow by hand from the Actions tab is a dry run: the same jobs, and the pack kept as a workflow artifact instead of published.
 
 ## Try it with Claude (no API key)
 
